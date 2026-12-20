@@ -52,8 +52,7 @@ struct SidePanel: View {
         // The window's close, minimize and zoom buttons live here, inside the panel,
         // so they slide in and out with it.
         HStack(spacing: 2) {
-            WindowButtons()
-                .fixedSize()
+            WindowButtons { [weak state] in state?.window }
                 .padding(.leading, 4)
             Spacer(minLength: 8)
             if let tab = state.selectedTab {

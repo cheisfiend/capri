@@ -76,77 +76,114 @@ extension NSWindow {
     }
 }
 
-/// Real macOS close, minimize and zoom buttons that live inside a SwiftUI view.
+/// Close, minimize and full screen buttons drawn in SwiftUI, so they live inside the
+/// side panel and slide, fade and clip with it.
 ///
-/// The buttons come from `NSWindow.standardWindowButton(_:for:)`, so they look and behave like
-/// the system ones: colors, the inactive-window grey, and the symbols that appear on hover.
-struct WindowButtons: NSViewRepresentable {
-    func makeNSView(context: Context) -> ButtonsView { ButtonsView() }
-    func updateNSView(_ view: ButtonsView, context: Context) {}
+/// AppKit's own buttons cannot be moved for good (the title bar keeps laying them out
+/// again), and copies made with `NSWindow.standardWindowButton(_:for:)` lose their group
+/// hover and get hidden along with AppKit's on macOS 27. These match the system look:
+/// colored while the window is active, grey while it is not, and the ×, − and
+/// full screen symbols on all three while the pointer is over any of them.
+struct WindowButtons: View {
+    var window: () -> NSWindow?
 
-    final class ButtonsView: NSView {
-        private let buttons: [NSButton]
-        private let spacing: CGFloat = 6
-        private var isMouseInside = false {
-            didSet {
-                if isMouseInside != oldValue { buttons.forEach { $0.needsDisplay = true } }
+    @State private var isHovering = false
+    @Environment(\.controlActiveState) private var activeState
+
+    static let diameter: CGFloat = 12
+    static let spacing: CGFloat = 8
+
+    private var showsColor: Bool { isHovering || activeState == .key || activeState == .active }
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            WindowButton(kind: .close, showsColor: showsColor, showsSymbol: isHovering) {
+                window()?.performClose(nil)
+            }
+            WindowButton(kind: .minimize, showsColor: showsColor, showsSymbol: isHovering) {
+                window()?.performMiniaturize(nil)
+            }
+            WindowButton(kind: .zoom, showsColor: showsColor, showsSymbol: isHovering) {
+                // Like the system button: full screen, or zoom with Option held.
+                if NSEvent.modifierFlags.contains(.option) {
+                    window()?.performZoom(nil)
+                } else {
+                    window()?.toggleFullScreen(nil)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct WindowButton: View {
+    enum Kind {
+        case close, minimize, zoom
+
+        var fill: Color {
+            switch self {
+            case .close: Color(red: 1.00, green: 0.37, blue: 0.34)
+            case .minimize: Color(red: 1.00, green: 0.74, blue: 0.18)
+            case .zoom: Color(red: 0.16, green: 0.78, blue: 0.25)
             }
         }
 
-        init() {
-            let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
-            buttons = NSWindow.standardButtonTypes.compactMap {
-                NSWindow.standardWindowButton($0, for: style)
-            }
-            super.init(frame: .zero)
-
-            var x: CGFloat = 0
-            for button in buttons {
-                button.setFrameOrigin(NSPoint(x: x, y: 0))
-                addSubview(button)
-                x += button.frame.width + spacing
-            }
-            setFrameSize(intrinsicContentSize)
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-        override var intrinsicContentSize: NSSize {
-            guard let last = buttons.last else { return .zero }
-            return NSSize(width: last.frame.maxX, height: buttons.map(\.frame.height).max() ?? 0)
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard let window else { return }
-            let actions: [Selector] = [
-                #selector(NSWindow.performClose(_:)),
-                #selector(NSWindow.performMiniaturize(_:)),
-                #selector(NSWindow.performZoom(_:)),
-            ]
-            for (button, action) in zip(buttons, actions) where button.target == nil && button.action == nil {
-                button.target = window
-                button.action = action
+        var symbol: String {
+            switch self {
+            case .close: "xmark"
+            case .minimize: "minus"
+            case .zoom: "arrow.up.left.and.arrow.down.right"
             }
         }
 
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            for area in trackingAreas { removeTrackingArea(area) }
-            addTrackingArea(NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                owner: self,
-                userInfo: nil
-            ))
+        var label: String {
+            switch self {
+            case .close: "Close"
+            case .minimize: "Minimize"
+            case .zoom: "Full Screen"
+            }
         }
+    }
 
-        override func mouseEntered(with event: NSEvent) { isMouseInside = true }
-        override func mouseExited(with event: NSEvent) { isMouseInside = false }
+    let kind: Kind
+    let showsColor: Bool
+    let showsSymbol: Bool
+    let action: () -> Void
 
-        /// AppKit asks the buttons' superview whether the pointer is over the group,
-        /// to decide when to draw the close/minimize/zoom symbols.
-        @objc func _mouseInGroup(_ button: NSButton) -> Bool { isMouseInside }
+    var body: some View {
+        Button(action: action) {
+            EmptyView()
+        }
+        .buttonStyle(WindowButtonStyle(kind: kind, showsColor: showsColor, showsSymbol: showsSymbol))
+        .accessibilityLabel(kind.label)
+    }
+}
+
+private struct WindowButtonStyle: ButtonStyle {
+    let kind: WindowButton.Kind
+    let showsColor: Bool
+    let showsSymbol: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let size = WindowButtons.diameter
+        ZStack {
+            Circle()
+                .fill(showsColor ? AnyShapeStyle(kind.fill) : AnyShapeStyle(Color.primary.opacity(0.2)))
+            Circle()
+                .strokeBorder(.black.opacity(showsColor ? 0.12 : 0.06), lineWidth: 0.5)
+            if showsSymbol {
+                Image(systemName: kind.symbol)
+                    .font(.system(size: kind == .zoom ? 6 : 7.5, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.55))
+            }
+            if configuration.isPressed {
+                Circle().fill(.black.opacity(0.18))
+            }
+        }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
     }
 }
