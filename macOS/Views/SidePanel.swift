@@ -1,16 +1,29 @@
 import SwiftUI
 
+/// Sizes shared by the panel, the window layout and the traffic light placement.
+enum PanelLayout {
+    static let width: CGFloat = 280
+    /// Gap between the floating panel and the window edges.
+    static let inset: CGFloat = 8
+    static let padding: CGFloat = 10
+    static let cornerRadius: CGFloat = 14
+    static let headerTopPadding: CGFloat = 8
+    static let headerHeight: CGFloat = 28
+
+    /// Vertical center of the header row, measured from the window's top edge.
+    static var headerCenterY: CGFloat { inset + headerTopPadding + headerHeight / 2 }
+    /// Where the close button starts, measured from the window's leading edge.
+    static var trafficLightsLeading: CGFloat { inset + 14 }
+    /// Room kept clear at the start of the header row for the three buttons.
+    static let trafficLightsReserve: CGFloat = 68
+}
+
 /// The floating panel: navigation controls, the address field and the tab list.
 struct SidePanel: View {
     @ObservedObject var state: BrowserWindowState
     var addressFocused: FocusState<Bool>.Binding
 
-    /// Where the panel's top edge sits in the window, to line the header up with the traffic lights.
-    var topInset: CGFloat
-    var leadingInset: CGFloat
-
     private var isFloating: Bool { !state.panel.isPinned }
-    private let headerHeight: CGFloat = 28
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -27,13 +40,13 @@ struct SidePanel: View {
 
             NewTabButton { state.newTab() }
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
+        .padding(.horizontal, PanelLayout.padding)
+        .padding(.bottom, PanelLayout.padding)
         .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: PanelLayout.cornerRadius, style: .continuous)
                 .fill(.regularMaterial)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: PanelLayout.cornerRadius, style: .continuous)
                         .strokeBorder(.white.opacity(0.10), lineWidth: 1)
                 }
                 .shadow(color: .black.opacity(isFloating ? 0.22 : 0), radius: 24, x: 0, y: 10)
@@ -43,12 +56,10 @@ struct SidePanel: View {
     // MARK: - Header
 
     private var header: some View {
-        // Center the header on the traffic lights and leave room for them on the leading side.
-        let topPadding = max(0, state.trafficLightsCenterY - topInset - headerHeight / 2)
-        let leadingPadding = max(0, state.trafficLightsTrailingX - leadingInset - 10 + 8)
-
-        return HStack(spacing: 2) {
-            Spacer(minLength: leadingPadding)
+        // The traffic lights are moved onto this row (see TrafficLightPositioner),
+        // so keep its leading end clear for them.
+        HStack(spacing: 2) {
+            Spacer(minLength: PanelLayout.trafficLightsReserve)
             if let tab = state.selectedTab {
                 NavigationButtons(tab: tab)
             }
@@ -60,8 +71,8 @@ struct SidePanel: View {
                 state.panel.togglePinned()
             }
         }
-        .frame(height: headerHeight)
-        .padding(.top, topPadding)
+        .frame(height: PanelLayout.headerHeight)
+        .padding(.top, PanelLayout.headerTopPadding)
         .background(WindowDragArea())
     }
 

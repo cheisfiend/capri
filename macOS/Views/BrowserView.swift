@@ -1,48 +1,38 @@
 import AppKit
 import SwiftUI
 
-/// The content of one Capri window: the page, framed by a thin translucent border,
-/// with the side panel floating over its leading edge.
+/// The content of one Capri window: the page, edge to edge, with the side panel
+/// floating over its leading edge.
 struct BrowserView: View {
     @StateObject private var state = BrowserWindowState()
     @FocusState private var addressFocused: Bool
-
-    static let panelWidth: CGFloat = 280
-    static let inset: CGFloat = 8
 
     var body: some View {
         let panel = state.panel
 
         ZStack(alignment: .topLeading) {
-            // The border around the page drags the window, like a title bar.
+            // Only visible beside a pinned panel; drags the window like a title bar.
             WindowDragArea()
 
             if let tab = state.selectedTab {
+                // The page fills the window edge to edge, and makes room for a pinned panel.
                 PageView(tab: tab, panel: panel)
                     .id(tab.id)
-                    .padding(Self.inset)
-                    .padding(.leading, panel.isPinned ? Self.panelWidth + Self.inset : 0)
+                    .padding(.leading, panel.isPinned ? PanelLayout.width + PanelLayout.inset * 2 : 0)
             }
 
-            SidePanel(
-                state: state,
-                addressFocused: $addressFocused,
-                topInset: Self.inset,
-                leadingInset: Self.inset
-            )
-            .frame(width: Self.panelWidth)
-            .padding(Self.inset)
-            .offset(x: panel.isVisible ? 0 : -(Self.panelWidth + Self.inset + 40))
-            .opacity(panel.isVisible ? 1 : 0)
-            .allowsHitTesting(panel.isVisible)
+            SidePanel(state: state, addressFocused: $addressFocused)
+                .frame(width: PanelLayout.width)
+                .padding(PanelLayout.inset)
+                .offset(x: panel.isVisible ? 0 : -(PanelLayout.width + PanelLayout.inset + 40))
+                .opacity(panel.isVisible ? 1 : 0)
+                .allowsHitTesting(panel.isVisible)
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: panel.isVisible)
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: panel.isPinned)
         .background(VisualEffectBackground())
         .background(
             WindowMouseTracker(
                 onMove: { point in
-                    state.panel.pointerMoved(to: point, panelWidth: Self.panelWidth + Self.inset)
+                    state.panel.pointerMoved(to: point, panelWidth: PanelLayout.width + PanelLayout.inset)
                 },
                 onExit: { state.panel.pointerExitedWindow() }
             )
@@ -56,10 +46,17 @@ struct BrowserView: View {
             DispatchQueue.main.async { addressFocused = true }
         }
         .onChange(of: addressFocused) { _, focused in
-            state.panel.isEditingAddress = focused
+            state.panel.setEditingAddress(focused)
         }
         .onChange(of: panel.isVisible) { _, visible in
+            if visible { state.trafficLights?.isActive = true }
             state.window?.setTrafficLightsVisible(visible)
+            if !visible {
+                // Shrink the title bar back once the buttons have faded out.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    if !state.panel.isVisible { state.trafficLights?.isActive = false }
+                }
+            }
         }
         .onAppear {
             if state.selectedTab?.isBlank == true { state.focusAddress() }
@@ -76,15 +73,13 @@ struct BrowserView: View {
         window.isMovableByWindowBackground = false
         window.tabbingMode = .disallowed
 
-        // Line the panel header up with the traffic lights.
-        if let close = window.standardWindowButton(.closeButton),
-           let zoom = window.standardWindowButton(.zoomButton),
-           let superview = close.superview {
-            let closeFrame = superview.convert(close.frame, to: nil)
-            let zoomFrame = superview.convert(zoom.frame, to: nil)
-            state.trafficLightsCenterY = window.frame.height - closeFrame.midY
-            state.trafficLightsTrailingX = zoomFrame.maxX
-        }
+        // Seat the traffic lights inside the panel, centered on its header row.
+        state.trafficLights = TrafficLightPositioner(
+            window: window,
+            leading: PanelLayout.trafficLightsLeading,
+            centerY: PanelLayout.headerCenterY
+        )
+        state.trafficLights?.isActive = state.panel.isVisible
 
         window.setTrafficLightsVisible(state.panel.isVisible, animated: false)
     }
@@ -97,18 +92,16 @@ private struct PageView: View {
 
     var body: some View {
         ZStack {
-            WebViewContainer(webView: tab.webView)
+            WebViewContainer(webView: tab.webView, cornerRadius: 0)
 
             if tab.isBlank {
                 StartPage()
                     .transition(.opacity)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(color: .black.opacity(0.10), radius: 1.5, x: 0, y: 0.5)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .onChange(of: tab.isBlank, initial: true) { _, blank in
-            panel.isShowingBlankTab = blank
+            panel.setShowingBlankTab(blank)
         }
     }
 }

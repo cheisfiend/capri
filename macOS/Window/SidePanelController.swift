@@ -17,20 +17,22 @@ final class SidePanelController: ObservableObject {
     static let hideMargin: CGFloat = 36
     /// Pause before hiding, so a brief overshoot does not dismiss the panel.
     static let hideDelay: TimeInterval = 0.4
+    /// The slide in and out.
+    static let animation: Animation = .spring(response: 0.38, dampingFraction: 0.82)
 
     // MARK: State
 
     /// Docked: the panel stays open and the page makes room for it.
-    @Published var isPinned = false
+    @Published private(set) var isPinned = false
 
     /// Opened by the pointer reaching the edge.
     @Published private(set) var isHoverRevealed = false
 
     /// Held open while the user types in the address field.
-    @Published var isEditingAddress = false
+    @Published private(set) var isEditingAddress = false
 
     /// Held open while the current tab has nothing loaded.
-    @Published var isShowingBlankTab = false
+    @Published private(set) var isShowingBlankTab = false
 
     var isVisible: Bool {
         isPinned || isHoverRevealed || isEditingAddress || isShowingBlankTab
@@ -50,7 +52,7 @@ final class SidePanelController: ObservableObject {
             // Over the panel or its margin: keep it open, even after whatever else
             // was holding it open (editing, a blank tab, pinning) lets go.
             cancelHide()
-            if !isHoverRevealed { isHoverRevealed = true }
+            setHoverRevealed(true)
         }
     }
 
@@ -62,16 +64,26 @@ final class SidePanelController: ObservableObject {
     /// Opens the panel from a keyboard shortcut or menu item.
     func reveal() {
         cancelHide()
-        if !isHoverRevealed { isHoverRevealed = true }
+        setHoverRevealed(true)
     }
 
     func hideNow() {
         cancelHide()
-        isHoverRevealed = false
+        setHoverRevealed(false)
     }
 
     func togglePinned() {
-        isPinned.toggle()
+        withAnimation(Self.animation) { isPinned.toggle() }
+    }
+
+    func setEditingAddress(_ editing: Bool) {
+        guard editing != isEditingAddress else { return }
+        withAnimation(Self.animation) { isEditingAddress = editing }
+    }
+
+    func setShowingBlankTab(_ blank: Bool) {
+        guard blank != isShowingBlankTab else { return }
+        withAnimation(Self.animation) { isShowingBlankTab = blank }
     }
 
     // MARK: Private
@@ -82,8 +94,14 @@ final class SidePanelController: ObservableObject {
             try? await Task.sleep(for: .seconds(Self.hideDelay))
             guard !Task.isCancelled, let self else { return }
             self.hideTask = nil
-            self.isHoverRevealed = false
+            self.setHoverRevealed(false)
         }
+    }
+
+    /// Every visibility change goes through `withAnimation`, so the panel always slides.
+    private func setHoverRevealed(_ revealed: Bool) {
+        guard revealed != isHoverRevealed else { return }
+        withAnimation(Self.animation) { isHoverRevealed = revealed }
     }
 
     private func cancelHide() {

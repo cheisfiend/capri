@@ -15,9 +15,8 @@ final class BrowserWindowState: ObservableObject {
 
     weak var window: NSWindow?
 
-    /// Where the window's close/minimize/zoom buttons sit, so the panel header can line up with them.
-    @Published var trafficLightsCenterY: CGFloat = 20
-    @Published var trafficLightsTrailingX: CGFloat = 76
+    /// Keeps the traffic lights inside the side panel.
+    var trafficLights: TrafficLightPositioner?
 
     private var cancellables: Set<AnyCancellable> = []
 
