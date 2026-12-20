@@ -16,7 +16,7 @@ struct BrowserView: View {
 
             if let tab = state.selectedTab {
                 // The page fills the window edge to edge, and makes room for a pinned panel.
-                PageView(tab: tab, panel: panel)
+                PageView(tab: tab, state: state)
                     .id(tab.id)
                     .padding(.leading, panel.isPinned ? PanelLayout.width + PanelLayout.inset * 2 : 0)
             }
@@ -78,20 +78,45 @@ struct BrowserView: View {
 /// The selected tab's page, or the start page when the tab is blank.
 private struct PageView: View {
     @ObservedObject var tab: BrowserTab
-    let panel: SidePanelController
+    let state: BrowserWindowState
 
     var body: some View {
         ZStack {
             WebViewContainer(webView: tab.webView, cornerRadius: 0)
+                .opacity(tab.internalPage == nil ? 1 : 0)
+                .allowsHitTesting(tab.internalPage == nil)
 
             if tab.isBlank {
                 StartPage()
                     .transition(.opacity)
             }
+
+            if let page = tab.internalPage {
+                internalView(for: page)
+                    // Capri's own pages make room for the floating panel instead of hiding under it.
+                    .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
+                        ? PanelLayout.width + PanelLayout.inset : 0)
+                    .animation(.spring(response: 0.34, dampingFraction: 0.86), value: state.panel.isVisible)
+                    .transition(.opacity)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
+        .animation(.easeOut(duration: 0.15), value: tab.internalPage)
         .onChange(of: tab.isBlank, initial: true) { _, blank in
-            panel.setShowingBlankTab(blank)
+            state.panel.setShowingBlankTab(blank)
+        }
+    }
+
+    @ViewBuilder
+    private func internalView(for page: InternalPage) -> some View {
+        switch page {
+        case .history:
+            HistoryPage(
+                open: { tab.load($0) },
+                openInNewTab: { state.openInNewTab($0, select: false) }
+            )
+        case .bookmarks:
+            Text("Bookmarks")
         }
     }
 }

@@ -62,7 +62,7 @@ private struct Favicon: View {
     @ObservedObject var tab: BrowserTab
 
     var body: some View {
-        if let url = tab.faviconURL {
+        if let url = tab.faviconURL, tab.internalPage == nil {
             AsyncImage(url: url) { phase in
                 if let image = phase.image {
                     image.resizable().interpolation(.high).aspectRatio(contentMode: .fit)
@@ -78,7 +78,11 @@ private struct Favicon: View {
 
     @ViewBuilder
     private var placeholder: some View {
-        if tab.isLoading {
+        if let page = tab.internalPage {
+            Image(systemName: page.symbolName)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+        } else if tab.isLoading {
             ProgressView().controlSize(.mini)
         } else {
             Image(systemName: tab.url == nil ? "sparkle" : "globe")

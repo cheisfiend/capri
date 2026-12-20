@@ -24,14 +24,19 @@ final class BrowserWindowState: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(initialURL: URL? = nil) {
-        tabs = TabStore(initialURL: initialURL)
+    var isPrivate: Bool { tabs.isPrivate }
+
+    init(initialURL: URL? = nil, isPrivate: Bool = false) {
+        tabs = TabStore(initialURL: initialURL, isPrivate: isPrivate)
 
         // Re-publish nested changes so views that observe the window state stay current.
         tabs.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
         panel.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        tabs.closedTabs.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
     }
@@ -48,6 +53,7 @@ final class BrowserWindowState: ObservableObject {
     func closeSelectedTab() {
         guard let tab = tabs.selectedTab else { return }
         if !tabs.close(tab) {
+            tabs.remember(tab)
             window?.performClose(nil)
         }
     }
@@ -55,6 +61,23 @@ final class BrowserWindowState: ObservableObject {
     func focusAddress() {
         panel.reveal()
         focusAddressRequests.send()
+    }
+
+    /// Shows History or Bookmarks: switches to a tab already showing it, else uses the
+    /// current tab if it is empty, else opens a new tab.
+    func show(_ page: InternalPage) {
+        if let existing = tabs.tabs.first(where: { $0.internalPage == page }) {
+            tabs.select(existing)
+        } else if let tab = selectedTab, tab.isBlank {
+            tab.open(page)
+        } else {
+            tabs.newTab().open(page)
+        }
+    }
+
+    /// Opens a page in a new tab next to the current one.
+    func openInNewTab(_ url: URL, select: Bool = true) {
+        tabs.newTab(url: url, select: select)
     }
 
     func reload() { selectedTab?.reload() }

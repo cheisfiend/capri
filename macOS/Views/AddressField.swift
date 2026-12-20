@@ -9,11 +9,13 @@ struct AddressField: View {
     @State private var text = ""
 
     private var restingText: String {
-        AddressResolver.displayString(for: tab.url)
+        if let page = tab.internalPage { return page.title }
+        return AddressResolver.displayString(for: tab.url)
     }
 
     private var editingText: String {
-        tab.url?.absoluteString ?? ""
+        if let page = tab.internalPage { return page.address }
+        return tab.url?.absoluteString ?? ""
     }
 
     var body: some View {
@@ -45,13 +47,18 @@ struct AddressField: View {
         .onChange(of: tab.url) { _, _ in
             if !isFocused.wrappedValue { text = restingText }
         }
+        .onChange(of: tab.internalPage) { _, _ in
+            if !isFocused.wrappedValue { text = restingText }
+        }
         .onChange(of: isFocused.wrappedValue) { _, focused in
             text = focused ? editingText : restingText
         }
     }
 
     private var leadingSymbol: String {
-        if isFocused.wrappedValue || tab.url == nil { return "magnifyingglass" }
+        if isFocused.wrappedValue { return "magnifyingglass" }
+        if let page = tab.internalPage { return page.symbolName }
+        if tab.url == nil { return "magnifyingglass" }
         return tab.url?.scheme == "https" ? "lock.fill" : "globe"
     }
 

@@ -3,6 +3,11 @@ import SwiftUI
 /// Menu bar items and keyboard shortcuts. They act on the frontmost Capri window.
 struct CapriCommands: Commands {
     @FocusedObject private var window: BrowserWindowState?
+    @ObservedObject private var history = HistoryStore.shared
+    @ObservedObject private var favicons = FaviconStore.shared
+
+    /// Longest page title shown in the History and Bookmarks menus.
+    static let menuTitleLimit = 40
 
     var body: some Commands {
         // File
@@ -47,6 +52,59 @@ struct CapriCommands: Commands {
             Button("Forward") { window?.goForward() }
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(window == nil)
+
+            Divider()
+
+            Button("Show All History") { window?.show(.history) }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(window == nil)
+
+            Button("Reopen Last Closed Tab") { window?.tabs.reopenLastClosed() }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(window?.tabs.closedTabs.items.isEmpty ?? true)
+
+            Menu("Recently Closed") {
+                let closed = window?.tabs.closedTabs.items ?? []
+                if closed.isEmpty {
+                    Button("No Recently Closed Tabs") {}.disabled(true)
+                }
+                ForEach(closed) { item in
+                    Button {
+                        window?.tabs.reopen(item)
+                    } label: {
+                        Label {
+                            Text(item.title.truncated(to: Self.menuTitleLimit))
+                        } icon: {
+                            Image(nsImage: favicons.menuImage(for: item.url))
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                }
+            }
+            .disabled(window == nil)
+
+            Divider()
+
+            // Private windows keep no history, so they show none either.
+            if window?.isPrivate != true {
+                let recent = history.recentPages(limit: 6)
+                if !recent.isEmpty {
+                    Section("Recently Visited") {
+                        ForEach(recent) { entry in
+                            Button {
+                                openFromMenu(entry.url)
+                            } label: {
+                                Label {
+                                    Text(entry.displayTitle.truncated(to: Self.menuTitleLimit))
+                                } icon: {
+                                    Image(nsImage: favicons.menuImage(for: entry.url))
+                                }
+                                .labelStyle(.titleAndIcon)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         CommandGroup(before: .windowList) {
@@ -69,6 +127,16 @@ struct CapriCommands: Commands {
             }
 
             Divider()
+        }
+    }
+
+    /// Opens a page picked from a menu in the current tab when it is empty, else in a new tab.
+    private func openFromMenu(_ url: URL) {
+        guard let window else { return }
+        if let tab = window.selectedTab, tab.isBlank {
+            tab.load(url)
+        } else {
+            window.openInNewTab(url)
         }
     }
 }

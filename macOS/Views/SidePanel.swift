@@ -92,7 +92,7 @@ private struct NavigationButtons: View {
 
     var body: some View {
         PanelIconButton(systemName: "chevron.left", help: "Back (⌘[)") { tab.goBack() }
-            .disabled(!tab.canGoBack)
+            .disabled(!tab.canGoBackOverall)
         PanelIconButton(systemName: "chevron.right", help: "Forward (⌘])") { tab.goForward() }
             .disabled(!tab.canGoForward)
         PanelIconButton(
@@ -101,7 +101,7 @@ private struct NavigationButtons: View {
         ) {
             tab.reload()
         }
-        .disabled(tab.url == nil)
+        .disabled(tab.url == nil || tab.internalPage != nil)
     }
 }
 

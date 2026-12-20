@@ -10,6 +10,13 @@ final class TabStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = []
     @Published private(set) var selectedTabID: BrowserTab.ID?
 
+    /// Recently closed tabs. Normal windows share one list, so a tab can be reopened after its
+    /// window is gone; a private window keeps its own, which disappears with it.
+    let closedTabs: ClosedTabList
+
+    /// A private window keeps no history and shares no cookies or storage with other windows.
+    let isPrivate: Bool
+
     /// Shared by every tab so they use the same cookies, cache and process pool.
     let configuration: WKWebViewConfiguration
 
@@ -21,8 +28,10 @@ final class TabStore: ObservableObject {
         tabs.firstIndex { $0.id == selectedTabID }
     }
 
-    init(initialURL: URL? = nil) {
-        configuration = TabStore.makeConfiguration()
+    init(initialURL: URL? = nil, isPrivate: Bool = false) {
+        self.isPrivate = isPrivate
+        closedTabs = isPrivate ? ClosedTabList() : .shared
+        configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
         newTab(url: initialURL)
     }
 
@@ -31,7 +40,7 @@ final class TabStore: ObservableObject {
     /// Opens a new tab after the selected one.
     @discardableResult
     func newTab(url: URL? = nil, select: Bool = true) -> BrowserTab {
-        insert(BrowserTab(configuration: configuration, url: url), select: select)
+        insert(BrowserTab(configuration: configuration, url: url, isPrivate: isPrivate), select: select)
     }
 
     func select(_ tab: BrowserTab) {
@@ -60,6 +69,7 @@ final class TabStore: ObservableObject {
         guard tabs.count > 1 else { return false }
 
         let wasSelected = tab.id == selectedTabID
+        remember(tab)
         tab.webView.stopLoading()
         tabs.remove(at: index)
 
@@ -73,13 +83,36 @@ final class TabStore: ObservableObject {
         tabs.move(fromOffsets: source, toOffset: destination)
     }
 
+    // MARK: - Recently closed
+
+    /// Adds a tab to the recently closed list. Also called for the last tab when its window closes.
+    func remember(_ tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        closedTabs.add(ClosedTab(url: url, title: tab.title.isEmpty ? tab.displayTitle : tab.title))
+    }
+
+    /// Opens a recently closed tab again.
+    func reopen(_ closed: ClosedTab) {
+        closedTabs.remove(closed)
+        if let tab = selectedTab, tab.isBlank {
+            tab.load(closed.url)
+        } else {
+            newTab(url: closed.url)
+        }
+    }
+
+    func reopenLastClosed() {
+        guard let last = closedTabs.items.first else { return }
+        reopen(last)
+    }
+
     // MARK: - Private
 
     @discardableResult
     private func insert(_ tab: BrowserTab, select: Bool) -> BrowserTab {
         tab.onRequestNewTab = { [weak self] configuration, _ in
             guard let self else { return nil }
-            let child = BrowserTab(configuration: configuration)
+            let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
             self.insert(child, select: true)
             return child.webView
         }
@@ -96,12 +129,37 @@ final class TabStore: ObservableObject {
         return tab
     }
 
-    private static func makeConfiguration() -> WKWebViewConfiguration {
+    private static func makeConfiguration(isPrivate: Bool) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
         configuration.preferences.isElementFullscreenEnabled = true
         // Present as Safari so sites serve their full desktop experience.
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         return configuration
+    }
+}
+
+/// A tab that was closed, kept so it can be reopened.
+struct ClosedTab: Identifiable, Hashable, Sendable {
+    let id = UUID()
+    let url: URL
+    let title: String
+}
+
+/// Recently closed tabs, most recent first.
+@MainActor
+final class ClosedTabList: ObservableObject {
+    static let shared = ClosedTabList()
+
+    @Published private(set) var items: [ClosedTab] = []
+
+    func add(_ tab: ClosedTab) {
+        items.removeAll { $0.url == tab.url }
+        items.insert(tab, at: 0)
+        if items.count > 20 { items.removeLast() }
+    }
+
+    func remove(_ tab: ClosedTab) {
+        items.removeAll { $0.id == tab.id }
     }
 }
