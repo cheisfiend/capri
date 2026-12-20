@@ -22,9 +22,11 @@ struct SidePanel: View {
             header
 
             if let tab = state.selectedTab {
-                AddressField(tab: tab, isFocused: addressFocused) {
+                AddressField(tab: tab, isFocused: addressFocused, onCommit: {
                     state.focusWebView()
-                }
+                }, onBookmark: {
+                    state.bookmarkCurrentPage()
+                })
                 .id(tab.id)
             }
 

@@ -75,6 +75,30 @@ final class BrowserWindowState: ObservableObject {
         }
     }
 
+    /// The bookmark sheet on screen, if any.
+    @Published var bookmarkDraft: BookmarkDraft?
+
+    /// Adds the current page to bookmarks, or edits its bookmark if it has one.
+    func bookmarkCurrentPage() {
+        guard let tab = selectedTab, tab.internalPage == nil, let url = tab.url,
+              url.scheme == "http" || url.scheme == "https" else { return }
+        bookmarkDraft = .forPage(url: url, title: tab.title)
+    }
+
+    var canBookmarkCurrentPage: Bool {
+        guard let tab = selectedTab, tab.internalPage == nil, let url = tab.url else { return false }
+        return url.scheme == "http" || url.scheme == "https"
+    }
+
+    /// Opens a page picked from a menu in the current tab when it is empty, else in a new tab.
+    func openFromMenu(_ url: URL) {
+        if let tab = selectedTab, tab.isBlank {
+            tab.load(url)
+        } else {
+            openInNewTab(url)
+        }
+    }
+
     /// Opens a page in a new tab next to the current one.
     func openInNewTab(_ url: URL, select: Bool = true) {
         tabs.newTab(url: url, select: select)

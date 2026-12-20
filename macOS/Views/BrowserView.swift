@@ -51,6 +51,9 @@ struct BrowserView: View {
         .onChange(of: panel.isVisible) { _, visible in
             state.trafficLights?.setVisible(visible)
         }
+        .sheet(item: $state.bookmarkDraft) { draft in
+            BookmarkEditorSheet(draft: draft)
+        }
         .onAppear {
             if state.selectedTab?.isBlank == true { state.focusAddress() }
         }
@@ -116,7 +119,10 @@ private struct PageView: View {
                 openInNewTab: { state.openInNewTab($0, select: false) }
             )
         case .bookmarks:
-            Text("Bookmarks")
+            BookmarksPage(
+                open: { tab.load($0) },
+                openInNewTab: { state.openInNewTab($0, select: false) }
+            )
         }
     }
 }

@@ -115,13 +115,20 @@ final class FaviconStore: ObservableObject {
     }
 
     func iconData(for url: URL?) -> Data? {
-        guard let host = url?.host?.lowercased() else { return nil }
+        guard let host = Self.key(for: url) else { return nil }
         return icons[host]
+    }
+
+    /// Icons are kept per site, so `www.apple.com` and `apple.com` share one.
+    private static func key(for url: URL?) -> String? {
+        guard var host = url?.host?.lowercased() else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
     }
 
     /// Downloads a page's icon, unless one is already saved for its host.
     func fetchIcon(at iconURL: URL, forPageAt pageURL: URL, replacing: Bool = false) {
-        guard let host = pageURL.host?.lowercased(), !inFlight.contains(host) else { return }
+        guard let host = Self.key(for: pageURL), !inFlight.contains(host) else { return }
         guard replacing || icons[host] == nil else { return }
         inFlight.insert(host)
         Task {

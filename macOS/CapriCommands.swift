@@ -5,6 +5,7 @@ struct CapriCommands: Commands {
     @FocusedObject private var window: BrowserWindowState?
     @ObservedObject private var history = HistoryStore.shared
     @ObservedObject private var favicons = FaviconStore.shared
+    @ObservedObject private var bookmarks = BookmarkStore.shared
 
     /// Longest page title shown in the History and Bookmarks menus.
     static let menuTitleLimit = 40
@@ -92,7 +93,7 @@ struct CapriCommands: Commands {
                     Section("Recently Visited") {
                         ForEach(recent) { entry in
                             Button {
-                                openFromMenu(entry.url)
+                                window?.openFromMenu(entry.url)
                             } label: {
                                 Label {
                                     Text(entry.displayTitle.truncated(to: Self.menuTitleLimit))
@@ -103,6 +104,26 @@ struct CapriCommands: Commands {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        CommandMenu("Bookmarks") {
+            Button(window.map { BookmarkStore.shared.isBookmarked($0.selectedTab?.url) } == true
+                   ? "Edit Bookmark…" : "Add Bookmark…") {
+                window?.bookmarkCurrentPage()
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(!(window?.canBookmarkCurrentPage ?? false))
+
+            Button("Show All Bookmarks") { window?.show(.bookmarks) }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(window == nil)
+
+            if !(bookmarks.root.children ?? []).isEmpty {
+                Divider()
+                BookmarkMenuItems(nodes: bookmarks.root.children ?? [], favicons: favicons) { url in
+                    window?.openFromMenu(url)
                 }
             }
         }
@@ -129,14 +150,39 @@ struct CapriCommands: Commands {
             Divider()
         }
     }
+}
 
-    /// Opens a page picked from a menu in the current tab when it is empty, else in a new tab.
-    private func openFromMenu(_ url: URL) {
-        guard let window else { return }
-        if let tab = window.selectedTab, tab.isBlank {
-            tab.load(url)
-        } else {
-            window.openInNewTab(url)
+/// Bookmarks and folders as menu items; folders become submenus, nested as deep as they go.
+struct BookmarkMenuItems: View {
+    let nodes: [BookmarkNode]
+    let favicons: FaviconStore
+    let open: (URL) -> Void
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if node.isFolder {
+                Menu {
+                    if (node.children ?? []).isEmpty {
+                        Button("Empty") {}.disabled(true)
+                    } else {
+                        AnyView(BookmarkMenuItems(nodes: node.children ?? [], favicons: favicons, open: open))
+                    }
+                } label: {
+                    Label(node.title.truncated(to: CapriCommands.menuTitleLimit), systemImage: "folder")
+                        .labelStyle(.titleAndIcon)
+                }
+            } else if let url = node.url {
+                Button {
+                    open(url)
+                } label: {
+                    Label {
+                        Text(node.title.truncated(to: CapriCommands.menuTitleLimit))
+                    } icon: {
+                        Image(nsImage: favicons.menuImage(for: url))
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+            }
         }
     }
 }

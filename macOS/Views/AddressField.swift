@@ -5,6 +5,10 @@ struct AddressField: View {
     @ObservedObject var tab: BrowserTab
     var isFocused: FocusState<Bool>.Binding
     var onCommit: () -> Void
+    /// Called by the star button to add or edit the page's bookmark.
+    var onBookmark: () -> Void = {}
+
+    @ObservedObject private var bookmarks = BookmarkStore.shared
 
     @State private var text = ""
 
@@ -31,6 +35,19 @@ struct AddressField: View {
                 .focused(isFocused)
                 .onSubmit(commit)
                 .onExitCommand(perform: cancel)
+
+            if showsStar {
+                let isBookmarked = bookmarks.isBookmarked(tab.url)
+                Button(action: onBookmark) {
+                    Image(systemName: isBookmarked ? "star.fill" : "star")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isBookmarked ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isBookmarked ? "Edit Bookmark (⌘D)" : "Add Bookmark (⌘D)")
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
@@ -53,6 +70,11 @@ struct AddressField: View {
         .onChange(of: isFocused.wrappedValue) { _, focused in
             text = focused ? editingText : restingText
         }
+    }
+
+    private var showsStar: Bool {
+        guard !isFocused.wrappedValue, tab.internalPage == nil, let url = tab.url else { return false }
+        return url.scheme == "http" || url.scheme == "https"
     }
 
     private var leadingSymbol: String {
