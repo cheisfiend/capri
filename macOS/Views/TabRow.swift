@@ -39,9 +39,8 @@ struct TabRow: View {
         .frame(height: 32)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(!isSelected && isHovering ? 0.05 : 0))
+                .fill(Color.primary.opacity(isSelected ? 0.11 : (isHovering ? 0.05 : 0)))
         }
-        .glassChip(cornerRadius: 10, isActive: isSelected)
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
         .onHover { isHovering = $0 }
