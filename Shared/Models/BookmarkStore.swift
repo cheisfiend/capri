@@ -1,0 +1,256 @@
+import Foundation
+
+/// A bookmark, or a folder of bookmarks and other folders.
+struct BookmarkNode: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var title: String
+    /// The page address. Folders have none.
+    var url: URL?
+    var tags: [String] = []
+    var dateAdded: Date = .now
+    /// Folders only: what they hold, in the user's order.
+    var children: [BookmarkNode]?
+
+    var isFolder: Bool { children != nil }
+
+    static func folder(_ title: String, children: [BookmarkNode] = []) -> BookmarkNode {
+        BookmarkNode(title: title, url: nil, children: children)
+    }
+
+    static func bookmark(_ title: String, url: URL, tags: [String] = []) -> BookmarkNode {
+        BookmarkNode(title: title, url: url, tags: tags, children: nil)
+    }
+}
+
+/// How a folder's contents can be sorted.
+enum BookmarkSortOrder: String, CaseIterable, Identifiable, Sendable {
+    case name, dateAdded, address
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .name: "Name"
+        case .dateAdded: "Date Added"
+        case .address: "Address"
+        }
+    }
+}
+
+/// The user's bookmarks: a tree of folders under one root, saved between launches.
+///
+/// Platform independent, so a future iOS app can share it.
+@MainActor
+final class BookmarkStore: ObservableObject {
+
+    static let shared = BookmarkStore()
+
+    /// The top-level folder. Its children are what the Bookmarks menu lists.
+    @Published private(set) var root: BookmarkNode
+
+    private let file = JSONFileStore<BookmarkNode>(name: "Bookmarks")
+
+    init() {
+        root = file.load() ?? .folder("Bookmarks")
+    }
+
+    // MARK: - Reading
+
+    func node(_ id: BookmarkNode.ID) -> BookmarkNode? {
+        Self.find(id, in: root)
+    }
+
+    /// The folder holding the given item.
+    func parent(of id: BookmarkNode.ID) -> BookmarkNode? {
+        Self.findParent(of: id, in: root)
+    }
+
+    /// The first bookmark for an address, if any.
+    func bookmark(for url: URL?) -> BookmarkNode? {
+        guard let url else { return nil }
+        return allBookmarks.first { Self.sameAddress($0.url, url) }
+    }
+
+    func isBookmarked(_ url: URL?) -> Bool { bookmark(for: url) != nil }
+
+    /// Every bookmark, depth first.
+    var allBookmarks: [BookmarkNode] {
+        var result: [BookmarkNode] = []
+        func walk(_ node: BookmarkNode) {
+            for child in node.children ?? [] {
+                if child.isFolder { walk(child) } else { result.append(child) }
+            }
+        }
+        walk(root)
+        return result
+    }
+
+    /// Every folder with its depth below the root (the root itself at depth 0).
+    var allFolders: [(folder: BookmarkNode, depth: Int)] {
+        var result: [(BookmarkNode, Int)] = []
+        func walk(_ node: BookmarkNode, depth: Int) {
+            result.append((node, depth))
+            for child in node.children ?? [] where child.isFolder {
+                walk(child, depth: depth + 1)
+            }
+        }
+        walk(root, depth: 0)
+        return result
+    }
+
+    /// Every tag in use, sorted.
+    var allTags: [String] {
+        Set(allBookmarks.flatMap(\.tags)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    // MARK: - Adding
+
+    @discardableResult
+    func addBookmark(title: String, url: URL, tags: [String] = [], to folderID: BookmarkNode.ID? = nil) -> BookmarkNode.ID {
+        let node = BookmarkNode.bookmark(title.isEmpty ? AddressResolver.displayString(for: url) : title,
+                                         url: url, tags: Self.clean(tags))
+        insert(node, into: folderID ?? root.id)
+        return node.id
+    }
+
+    @discardableResult
+    func addFolder(title: String, in parentID: BookmarkNode.ID? = nil) -> BookmarkNode.ID {
+        let node = BookmarkNode.folder(title.isEmpty ? "New Folder" : title)
+        insert(node, into: parentID ?? root.id)
+        return node.id
+    }
+
+    // MARK: - Editing
+
+    func rename(_ id: BookmarkNode.ID, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        update(id) { $0.title = trimmed }
+    }
+
+    func setURL(_ id: BookmarkNode.ID, to url: URL) {
+        update(id) { if !$0.isFolder { $0.url = url } }
+    }
+
+    func setTags(_ id: BookmarkNode.ID, to tags: [String]) {
+        update(id) { $0.tags = Self.clean(tags) }
+    }
+
+    func delete(_ ids: Set<BookmarkNode.ID>) {
+        let ids = ids.subtracting([root.id])
+        guard !ids.isEmpty else { return }
+        Self.remove(ids, from: &root)
+        persist()
+    }
+
+    /// Moves an item into a folder, at the given position or at the end.
+    /// A folder can't be moved into itself or anything inside it.
+    func move(_ id: BookmarkNode.ID, to folderID: BookmarkNode.ID, at index: Int? = nil) {
+        guard id != root.id, id != folderID, let node = node(id),
+              let target = self.node(folderID), target.isFolder,
+              Self.find(folderID, in: node) == nil else { return }
+        Self.remove([id], from: &root)
+        insert(node, into: folderID, at: index)
+    }
+
+    /// Reorders the contents of one folder, for drag and drop.
+    func moveChildren(of folderID: BookmarkNode.ID, fromOffsets source: IndexSet, toOffset destination: Int) {
+        update(folderID) { $0.children?.move(fromOffsets: source, toOffset: destination) }
+    }
+
+    /// Sorts one folder's contents for good, folders first. The user can still reorder afterwards.
+    func sort(_ folderID: BookmarkNode.ID, by order: BookmarkSortOrder) {
+        update(folderID) { folder in
+            folder.children?.sort { a, b in
+                if a.isFolder != b.isFolder { return a.isFolder }
+                switch order {
+                case .name:
+                    return a.title.localizedStandardCompare(b.title) == .orderedAscending
+                case .dateAdded:
+                    return a.dateAdded > b.dateAdded
+                case .address:
+                    return (a.url?.absoluteString ?? a.title).localizedStandardCompare(b.url?.absoluteString ?? b.title) == .orderedAscending
+                }
+            }
+        }
+    }
+
+    // MARK: - Private
+
+    private func insert(_ node: BookmarkNode, into folderID: BookmarkNode.ID, at index: Int? = nil) {
+        update(folderID) { folder in
+            guard folder.children != nil else { return }
+            let position = min(index ?? folder.children!.count, folder.children!.count)
+            folder.children!.insert(node, at: position)
+        }
+    }
+
+    private func update(_ id: BookmarkNode.ID, _ change: (inout BookmarkNode) -> Void) {
+        if Self.modify(id, in: &root, change) { persist() }
+    }
+
+    private func persist() { file.save(root) }
+
+    private static func find(_ id: BookmarkNode.ID, in node: BookmarkNode) -> BookmarkNode? {
+        if node.id == id { return node }
+        for child in node.children ?? [] {
+            if let found = find(id, in: child) { return found }
+        }
+        return nil
+    }
+
+    private static func findParent(of id: BookmarkNode.ID, in node: BookmarkNode) -> BookmarkNode? {
+        for child in node.children ?? [] {
+            if child.id == id { return node }
+            if let found = findParent(of: id, in: child) { return found }
+        }
+        return nil
+    }
+
+    @discardableResult
+    private static func modify(_ id: BookmarkNode.ID, in node: inout BookmarkNode, _ change: (inout BookmarkNode) -> Void) -> Bool {
+        if node.id == id {
+            change(&node)
+            return true
+        }
+        guard node.children != nil else { return false }
+        for index in node.children!.indices where modify(id, in: &node.children![index], change) {
+            return true
+        }
+        return false
+    }
+
+    private static func remove(_ ids: Set<BookmarkNode.ID>, from node: inout BookmarkNode) {
+        guard node.children != nil else { return }
+        node.children!.removeAll { ids.contains($0.id) }
+        for index in node.children!.indices {
+            remove(ids, from: &node.children![index])
+        }
+    }
+
+    private static func clean(_ tags: [String]) -> [String] {
+        var seen = Set<String>()
+        return tags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    /// Treats `https://apple.com`, `https://www.apple.com/` and `http://apple.com` as the same
+    /// page, since sites often redirect between them.
+    private static func sameAddress(_ a: URL?, _ b: URL) -> Bool {
+        guard let a else { return false }
+        func normalized(_ url: URL) -> String {
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+                return url.absoluteString
+            }
+            if components.scheme == "http" { components.scheme = "https" }
+            if let host = components.host?.lowercased() {
+                components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            }
+            if components.path.hasSuffix("/") { components.path.removeLast() }
+            components.fragment = nil
+            return components.string ?? url.absoluteString
+        }
+        return normalized(a) == normalized(b)
+    }
+}

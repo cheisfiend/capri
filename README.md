@@ -9,7 +9,114 @@ It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so
 - **Native and lightweight:** a Swift app on top of the system WebKit, with no bundled browser engine.
 - **Floating side panel:** a side panel that floats over the page and shows or hides itself automatically based on where your mouse is.
 - **Design first:** the interface gets out of the way so the web page is the focus.
+- **History and bookmarks:** menus with site icons, a searchable History page, and a Bookmarks page with folders, subfolders and tags.
+- **Private by default:** tracker and ad blocking, Global Privacy Control, HTTPS-Only mode and private windows.
+- **Sites ask first:** websites can use the camera, microphone, location and notifications only after you allow them.
+
+## Build and run
+
+You need a Mac with **macOS 14 Sonoma or later** and **Xcode 16 or later** (the project uses Xcode 16's folder-synced groups, so new files dropped into `macOS/` or `Shared/` are picked up automatically).
+
+1. Clone the repository and open the project:
+   ```sh
+   git clone https://github.com/cheisfiend/capri.git
+   cd capri
+   open Capri.xcodeproj
+   ```
+2. In Xcode, pick the **Capri** scheme and **My Mac** as the run destination (top of the window).
+3. Press **⌘R** to build and run.
+
+No Apple developer account is needed to run it locally: the project signs with an ad-hoc "Sign to Run Locally" identity. To distribute it later, open the Capri target's **Signing & Capabilities** tab, switch to automatic signing and choose your team.
+
+To build from the command line instead:
+
+```sh
+xcodebuild -project Capri.xcodeproj -scheme Capri -configuration Debug build
+```
+
+## Using Capri
+
+- **Side panel:** move the pointer to the left edge of the window and the panel slides in. Move away from it and it slides back out. It also stays open while you type in the address field and while a tab is empty.
+- **Pin the panel:** click the sidebar button in the panel, or press **⌘\\**, to dock it so the page makes room for it. Do it again to go back to auto-hide.
+- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection and certificate, and turns blocking off for a site that doesn't work with it.
+- **History:** the History menu lists the last six pages and a Recently Closed submenu. **Show All History** opens a page grouped by day, with search, removing single pages and clearing the last hour, today, today and yesterday, or everything.
+- **Bookmarks:** the Bookmarks menu shows every bookmark, with folders as submenus. The Bookmarks page has a folder sidebar and tags, and lets you add, edit, rename, tag, move (menu or drag onto a folder), reorder, sort and delete.
+- **Private windows:** ⇧⌘N. The panel turns purple. Nothing is saved to history, and cookies and site data live only in memory until the window closes.
+- **Settings (⌘,):**
+  - *General:* Light, Dark or Match System; search engine; start page or homepage for new windows and tabs.
+  - *Privacy:* tracker and ad blocking, Global Privacy Control, clear history on quit, Manage Website Data, Remove All Website Data, and Erase All Browsing Data.
+  - *Websites:* Ask, Allow or Deny for camera, microphone, location and notifications, as a default and per site.
+  - *Notifications:* allow websites to ask at all, and per-site answers.
+  - *Security:* HTTPS-Only mode, fraudulent website warnings, pop-up blocking and Enhanced Security.
+  - *Advanced:* JavaScript and Web Inspector.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘T | New tab |
+| ⇧⌘N | New private window |
+| ⇧⌘T | Reopen last closed tab |
+| ⌘Y | Show all history |
+| ⌘D | Add or edit a bookmark for this page |
+| ⌥⌘B | Show all bookmarks |
+| ⌘, | Settings |
+| ⌘W | Close tab (closes the window on the last tab) |
+| ⌘L | Focus the address field |
+| ⌘R | Reload |
+| ⌘[ / ⌘] | Back / forward |
+| ⇧⌘[ / ⇧⌘] | Previous / next tab |
+| ⌘1 to ⌘9 | Jump to a tab (⌘9 is the last one) |
+| ⌘\\ | Pin or unpin the side panel |
+
+Two-finger swipes go back and forward, and pinch zooms.
+
+## Security and privacy
+
+- **HTTPS-Only mode** (on by default): http pages are tried over https first. If a site has no secure version, Capri explains the risk and lets you continue for that site in that tab only. Addresses on your own network are left alone.
+- **Certificates:** a site whose certificate is expired, untrusted or for the wrong name is blocked with no way to continue. The lock popover shows who the certificate was issued to and by, when it expires, and the full certificate.
+- **Tracker and ad blocking** with WebKit content rule lists, so blocked requests never leave the Mac and pages can't undo it. Blocking can be turned off per site.
+- **Global Privacy Control:** tells sites not to sell or share your data (the `Sec-GPC` header and `navigator.globalPrivacyControl`).
+- **Fraudulent website warnings** (Safe Browsing), and **pop-ups** only when you click.
+- **Enhanced Security** (macOS 26.4+, off by default): runs pages without the JavaScript JIT and with extra memory protection.
+- **Permissions:** Capri's own prompt names the site that asks; answers can be remembered per site. Private windows always ask and remember nothing.
+- **Sandboxed** with the hardened runtime. Entitlements: outgoing network, user-selected files (read only), camera, microphone and location. App Transport Security is relaxed for web content only (`NSAllowsArbitraryLoadsInWebContent`), so you can choose to open http sites; Capri's own requests stay https-only.
+
+### Block lists and licenses
+
+Capri's tracker and ad lists (`Shared/Models/ContentBlockers.swift`) are its own short, hand-written lists of well-known tracking and advertising domains, released with Capri's code. No third-party filter list is bundled. EasyList and EasyPrivacy (GPLv3 / CC BY-SA 3.0) and DuckDuckGo's Tracker Radar (CC BY-NC-SA 4.0) were left out because their licenses would place conditions on Capri. If one is added later, its license text and attribution belong in this section.
+
+### Known limits
+
+- Websites can ask for your location on macOS 27 and later only (the WebKit API is new there).
+- WKWebView has no public Web Notifications API, so Capri provides `window.Notification` with a small page script and posts notifications through macOS. Notification actions, images and the Push API aren't supported.
+- WebKit doesn't report how many requests were blocked, so Capri can't show a count.
+
+## Project layout
+
+```
+Capri.xcodeproj         Xcode project (one macOS app target)
+Capri.entitlements      App Sandbox: network, camera, microphone, location
+Capri-Info.plist        Info.plist additions (App Transport Security for web content)
+Shared/                 Platform-independent code, ready for a future iOS app
+  Models/BrowserTab     One tab: a WKWebView, its state, navigation and permission handling
+  Models/TabStore       The ordered tabs of a window, the selection, closed tabs
+  Models/HistoryStore   Visited pages, and site icons (FaviconStore)
+  Models/BookmarkStore  The bookmark and folder tree, with tags
+  Models/BrowserSettings  Every setting, and the shared SettingsStore
+  Models/ContentBlockers  Tracker and ad rule lists
+  Models/WebNotifications  The Notification page script and system notifications
+  Persistence/JSONFileStore  Saves data as JSON in Application Support
+  Utilities/AddressResolver  Turns typed text into a URL or a search
+macOS/                  The macOS app
+  CapriApp, CapriCommands    App entry point, menus and shortcuts
+  Window/                    Panel show/hide logic, pointer tracking, window chrome
+  Views/                     SwiftUI views: browser, side panel, tabs, address field, prompts
+  Views/Pages/               History, Bookmarks and error pages
+  Settings/                  The Settings window
+  Resources/                 Asset catalog (app icon, accent color)
+```
+
+The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. Its tuning values (edge width, hide margin, hide delay) are at the top of that file.
 
 ## Status
 
-Early development. More to come.
+Early development: version 0.1.

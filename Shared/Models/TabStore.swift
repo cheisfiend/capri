@@ -1,0 +1,239 @@
+import Combine
+import Foundation
+import WebKit
+
+/// The ordered list of tabs in one browser window, and which one is selected.
+///
+/// Platform independent: the macOS window wraps it, and a future iOS app can too.
+@MainActor
+final class TabStore: ObservableObject {
+
+    @Published private(set) var tabs: [BrowserTab] = []
+    @Published private(set) var selectedTabID: BrowserTab.ID?
+
+    /// Recently closed tabs. Normal windows share one list, so a tab can be reopened after its
+    /// window is gone; a private window keeps its own, which disappears with it.
+    let closedTabs: ClosedTabList
+
+    /// A private window keeps no history and shares no cookies or storage with other windows.
+    let isPrivate: Bool
+
+    /// Shared by every tab so they use the same cookies, cache and process pool.
+    let configuration: WKWebViewConfiguration
+
+    var selectedTab: BrowserTab? {
+        tabs.first { $0.id == selectedTabID }
+    }
+
+    var selectedIndex: Int? {
+        tabs.firstIndex { $0.id == selectedTabID }
+    }
+
+    private var settingsObserver: AnyCancellable?
+
+    init(initialURL: URL? = nil, isPrivate: Bool = false) {
+        self.isPrivate = isPrivate
+        closedTabs = isPrivate ? ClosedTabList() : .shared
+        configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
+        configuration.userContentController.addScriptMessageHandler(
+            messageRouter, contentWorld: .page, name: WebNotifications.handlerName
+        )
+        installUserScripts(for: SettingsStore.shared.values)
+        messageRouter.store = self
+        newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
+
+        // Settings that live on each web view are applied to open tabs as they change.
+        settingsObserver = SettingsStore.shared.$values
+            .dropFirst()
+            .sink { [weak self] values in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.installUserScripts(for: values)
+                    self.tabs.forEach { $0.apply(values) }
+                }
+            }
+    }
+
+    private let messageRouter = TabMessageRouter()
+
+    /// Page scripts are rebuilt when settings change, so the next page load sees them.
+    private func installUserScripts(for settings: BrowserSettings) {
+        let controller = configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WebNotifications.userScript(for: settings))
+        if #unavailable(macOS 27.0, iOS 27.0), settings.globalPrivacyControl {
+            // Older WebKit can't send the Sec-GPC header; at least tell scripts.
+            controller.addUserScript(WKUserScript(
+                source: "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true });",
+                injectionTime: .atDocumentStart, forMainFrameOnly: false
+            ))
+        }
+
+        configuration.preferences.isFraudulentWebsiteWarningEnabled = settings.fraudulentWebsiteWarnings
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = !settings.blockPopups
+
+        // Tracker and ad blocking: rule lists compile once and are cached on disk.
+        ruleListTask?.cancel()
+        ruleListTask = Task { [weak self] in
+            let lists = await ContentBlockers.shared.ruleLists(for: settings)
+            guard !Task.isCancelled, let self else { return }
+            let controller = self.configuration.userContentController
+            controller.removeAllContentRuleLists()
+            lists.forEach(controller.add)
+        }
+    }
+
+    private var ruleListTask: Task<Void, Never>?
+
+    func tab(for webView: WKWebView?) -> BrowserTab? {
+        tabs.first { $0.webView === webView }
+    }
+
+    // MARK: - Tabs
+
+    /// Opens a new tab after the selected one.
+    @discardableResult
+    func newTab(url: URL? = nil, select: Bool = true) -> BrowserTab {
+        let start = url ?? (select ? SettingsStore.shared.values.newPageURL : nil)
+        return insert(BrowserTab(configuration: configuration, url: start, isPrivate: isPrivate), select: select)
+    }
+
+    func select(_ tab: BrowserTab) {
+        selectedTabID = tab.id
+    }
+
+    func select(index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        selectedTabID = tabs[index].id
+    }
+
+    func selectNext() {
+        guard let index = selectedIndex, !tabs.isEmpty else { return }
+        select(index: (index + 1) % tabs.count)
+    }
+
+    func selectPrevious() {
+        guard let index = selectedIndex, !tabs.isEmpty else { return }
+        select(index: (index - 1 + tabs.count) % tabs.count)
+    }
+
+    /// Closes a tab. Returns `false` when it was the last one, so the caller can close the window.
+    @discardableResult
+    func close(_ tab: BrowserTab) -> Bool {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return true }
+        guard tabs.count > 1 else { return false }
+
+        let wasSelected = tab.id == selectedTabID
+        remember(tab)
+        tab.webView.stopLoading()
+        tabs.remove(at: index)
+
+        if wasSelected {
+            select(index: min(index, tabs.count - 1))
+        }
+        return true
+    }
+
+    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        tabs.move(fromOffsets: source, toOffset: destination)
+    }
+
+    // MARK: - Recently closed
+
+    /// Adds a tab to the recently closed list. Also called for the last tab when its window closes.
+    func remember(_ tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        closedTabs.add(ClosedTab(url: url, title: tab.title.isEmpty ? tab.displayTitle : tab.title))
+    }
+
+    /// Opens a recently closed tab again.
+    func reopen(_ closed: ClosedTab) {
+        closedTabs.remove(closed)
+        if let tab = selectedTab, tab.isBlank {
+            tab.load(closed.url)
+        } else {
+            newTab(url: closed.url)
+        }
+    }
+
+    func reopenLastClosed() {
+        guard let last = closedTabs.items.first else { return }
+        reopen(last)
+    }
+
+    // MARK: - Private
+
+    @discardableResult
+    private func insert(_ tab: BrowserTab, select: Bool) -> BrowserTab {
+        tab.onRequestNewTab = { [weak self] configuration, _ in
+            guard let self else { return nil }
+            let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
+            self.insert(child, select: true)
+            return child.webView
+        }
+        tab.onRequestClose = { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            self.close(tab)
+        }
+
+        let position = selectedIndex.map { $0 + 1 } ?? tabs.endIndex
+        tabs.insert(tab, at: position)
+        if select || selectedTabID == nil {
+            selectedTabID = tab.id
+        }
+        return tab
+    }
+
+    private static func makeConfiguration(isPrivate: Bool) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
+        configuration.preferences.isElementFullscreenEnabled = true
+        // Present as Safari so sites serve their full desktop experience.
+        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        return configuration
+    }
+}
+
+/// Passes messages from page scripts to the tab they came from. Holds the store weakly,
+/// since the web view configuration keeps the router alive.
+@MainActor
+final class TabMessageRouter: NSObject, WKScriptMessageHandlerWithReply {
+    weak var store: TabStore?
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) async -> (Any?, String?) {
+        guard let tab = store?.tab(for: message.webView) else { return (nil, "No tab") }
+        return await tab.handleNotificationMessage(message)
+    }
+}
+
+/// A tab that was closed, kept so it can be reopened.
+struct ClosedTab: Identifiable, Hashable, Sendable {
+    let id = UUID()
+    let url: URL
+    let title: String
+}
+
+/// Recently closed tabs, most recent first.
+@MainActor
+final class ClosedTabList: ObservableObject {
+    static let shared = ClosedTabList()
+
+    @Published private(set) var items: [ClosedTab] = []
+
+    func add(_ tab: ClosedTab) {
+        items.removeAll { $0.url == tab.url }
+        items.insert(tab, at: 0)
+        if items.count > 20 { items.removeLast() }
+    }
+
+    func remove(_ tab: ClosedTab) {
+        items.removeAll { $0.id == tab.id }
+    }
+
+    func removeAll() {
+        items.removeAll()
+    }
+}

@@ -1,0 +1,192 @@
+import SwiftUI
+
+/// Menu bar items and keyboard shortcuts. They act on the frontmost Capri window.
+struct CapriCommands: Commands {
+    @FocusedObject private var window: BrowserWindowState?
+    @ObservedObject private var history = HistoryStore.shared
+    @ObservedObject private var favicons = FaviconStore.shared
+    @ObservedObject private var bookmarks = BookmarkStore.shared
+    @Environment(\.openWindow) private var openWindow
+
+    /// Longest page title shown in the History and Bookmarks menus.
+    static let menuTitleLimit = 40
+
+    var body: some Commands {
+        // File
+        CommandGroup(after: .newItem) {
+            Button("New Private Window") { openWindow(id: "private") }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+
+            Button("New Tab") { window?.newTab() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(window == nil)
+
+            Button("Open Location…") { window?.focusAddress() }
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(window == nil)
+
+            Divider()
+
+            // Listed before the system's Close item, so ⌘W closes a tab first.
+            Button("Close Tab") { window?.closeSelectedTab() }
+                .keyboardShortcut("w", modifiers: .command)
+                .disabled(window == nil)
+        }
+
+        // View
+        CommandGroup(before: .toolbar) {
+            Button(window?.panel.isPinned == true ? "Unpin Side Panel" : "Pin Side Panel") {
+                window?.panel.togglePinned()
+            }
+            .keyboardShortcut("\\", modifiers: .command)
+            .disabled(window == nil)
+
+            Button("Reload Page") { window?.reload() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(window?.selectedTab?.url == nil)
+
+            Divider()
+        }
+
+        // Navigation and tabs
+        CommandMenu("History") {
+            Button("Back") { window?.goBack() }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(window == nil)
+
+            Button("Forward") { window?.goForward() }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(window == nil)
+
+            Divider()
+
+            Button("Show All History") { window?.show(.history) }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(window == nil)
+
+            Button("Reopen Last Closed Tab") { window?.tabs.reopenLastClosed() }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(window?.tabs.closedTabs.items.isEmpty ?? true)
+
+            Menu("Recently Closed") {
+                let closed = window?.tabs.closedTabs.items ?? []
+                if closed.isEmpty {
+                    Button("No Recently Closed Tabs") {}.disabled(true)
+                }
+                ForEach(closed) { item in
+                    Button {
+                        window?.tabs.reopen(item)
+                    } label: {
+                        Label {
+                            Text(item.title.truncated(to: Self.menuTitleLimit))
+                        } icon: {
+                            Image(nsImage: favicons.menuImage(for: item.url))
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                }
+            }
+            .disabled(window == nil)
+
+            Divider()
+
+            // Private windows keep no history, so they show none either.
+            if window?.isPrivate != true {
+                let recent = history.recentPages(limit: 6)
+                if !recent.isEmpty {
+                    Section("Recently Visited") {
+                        ForEach(recent) { entry in
+                            Button {
+                                window?.openFromMenu(entry.url)
+                            } label: {
+                                Label {
+                                    Text(entry.displayTitle.truncated(to: Self.menuTitleLimit))
+                                } icon: {
+                                    Image(nsImage: favicons.menuImage(for: entry.url))
+                                }
+                                .labelStyle(.titleAndIcon)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        CommandMenu("Bookmarks") {
+            Button(window.map { BookmarkStore.shared.isBookmarked($0.selectedTab?.url) } == true
+                   ? "Edit Bookmark…" : "Add Bookmark…") {
+                window?.bookmarkCurrentPage()
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(!(window?.canBookmarkCurrentPage ?? false))
+
+            Button("Show All Bookmarks") { window?.show(.bookmarks) }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(window == nil)
+
+            if !(bookmarks.root.children ?? []).isEmpty {
+                Divider()
+                BookmarkMenuItems(nodes: bookmarks.root.children ?? [], favicons: favicons) { url in
+                    window?.openFromMenu(url)
+                }
+            }
+        }
+
+        CommandGroup(before: .windowList) {
+            Button("Show Next Tab") { window?.tabs.selectNext() }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .disabled(window == nil)
+
+            Button("Show Previous Tab") { window?.tabs.selectPrevious() }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .disabled(window == nil)
+
+            ForEach(1..<10) { number in
+                Button("Show Tab \(number)") {
+                    guard let tabs = window?.tabs else { return }
+                    // ⌘9 always means the last tab, as in Safari.
+                    tabs.select(index: number == 9 ? tabs.tabs.count - 1 : number - 1)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
+                .disabled(window == nil)
+            }
+
+            Divider()
+        }
+    }
+}
+
+/// Bookmarks and folders as menu items; folders become submenus, nested as deep as they go.
+struct BookmarkMenuItems: View {
+    let nodes: [BookmarkNode]
+    let favicons: FaviconStore
+    let open: (URL) -> Void
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if node.isFolder {
+                Menu {
+                    if (node.children ?? []).isEmpty {
+                        Button("Empty") {}.disabled(true)
+                    } else {
+                        AnyView(BookmarkMenuItems(nodes: node.children ?? [], favicons: favicons, open: open))
+                    }
+                } label: {
+                    Label(node.title.truncated(to: CapriCommands.menuTitleLimit), systemImage: "folder")
+                        .labelStyle(.titleAndIcon)
+                }
+            } else if let url = node.url {
+                Button {
+                    open(url)
+                } label: {
+                    Label {
+                        Text(node.title.truncated(to: CapriCommands.menuTitleLimit))
+                    } icon: {
+                        Image(nsImage: favicons.menuImage(for: url))
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+            }
+        }
+    }
+}

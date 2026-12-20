@@ -1,0 +1,154 @@
+import AppKit
+import SwiftUI
+
+/// The content of one Capri window: the page, edge to edge, with the side panel
+/// floating over its leading edge.
+struct BrowserView: View {
+    @StateObject private var state: BrowserWindowState
+
+    init(isPrivate: Bool = false) {
+        _state = StateObject(wrappedValue: BrowserWindowState(isPrivate: isPrivate))
+    }
+    @FocusState private var addressFocused: Bool
+
+    var body: some View {
+        let panel = state.panel
+
+        ZStack(alignment: .topLeading) {
+            // Only visible beside a pinned panel; drags the window like a title bar.
+            WindowDragArea()
+
+            if let tab = state.selectedTab {
+                // The page fills the window edge to edge, and makes room for a pinned panel.
+                PageView(tab: tab, state: state)
+                    .id(tab.id)
+                    .padding(.leading, panel.isPinned ? PanelLayout.width + PanelLayout.inset * 2 : 0)
+            }
+
+            SidePanel(state: state, addressFocused: $addressFocused)
+                .frame(width: PanelLayout.width)
+                .padding(PanelLayout.inset)
+                .offset(x: panel.isVisible ? 0 : -(PanelLayout.width + PanelLayout.inset + 40))
+                .opacity(panel.isVisible ? 1 : 0)
+                .allowsHitTesting(panel.isVisible)
+        }
+        .background(VisualEffectBackground())
+        .background(
+            WindowMouseTracker(
+                onMove: { point in
+                    state.panel.pointerMoved(to: point, panelWidth: PanelLayout.width + PanelLayout.inset)
+                },
+                onExit: { state.panel.pointerExitedWindow() }
+            )
+        )
+        .background(WindowAccessor(onWindow: configure))
+        .ignoresSafeArea()
+        .frame(minWidth: 720, minHeight: 460)
+        .focusedSceneObject(state)
+        .onReceive(state.focusAddressRequests) { _ in
+            // Let the panel mount its field before focusing it.
+            DispatchQueue.main.async { addressFocused = true }
+        }
+        .onChange(of: addressFocused) { _, focused in
+            state.panel.setEditingAddress(focused)
+        }
+        .onChange(of: panel.isVisible) { _, visible in
+            state.trafficLights?.setVisible(visible)
+        }
+        .sheet(item: $state.bookmarkDraft) { draft in
+            BookmarkEditorSheet(draft: draft)
+        }
+        .onAppear {
+            if state.selectedTab?.isBlank == true { state.focusAddress() }
+        }
+    }
+
+    private func configure(_ window: NSWindow) {
+        guard state.window !== window else { return }
+        state.window = window
+
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.isMovableByWindowBackground = false
+        window.tabbingMode = .disallowed
+
+        // Show the real window buttons inside the panel's header, only while it is open.
+        let lights = NativeTrafficLights(window: window)
+        state.trafficLights = lights
+        state.trafficLightsCenterY = lights.centerY
+        state.trafficLightsTrailingX = lights.trailingX
+        lights.setVisible(state.panel.isVisible, animated: false)
+    }
+}
+
+/// The selected tab's page, or the start page when the tab is blank.
+private struct PageView: View {
+    @ObservedObject var tab: BrowserTab
+    let state: BrowserWindowState
+
+    var body: some View {
+        ZStack {
+            WebViewContainer(webView: tab.webView, cornerRadius: 0)
+                .opacity(tab.internalPage == nil ? 1 : 0)
+                .allowsHitTesting(tab.internalPage == nil)
+
+            if tab.isBlank {
+                StartPage(isPrivate: tab.isPrivate)
+                    .transition(.opacity)
+            }
+
+            if let error = tab.loadError, tab.internalPage == nil {
+                ErrorPage(error: error, tryAgain: { tab.reload() }, goBack: { tab.dismissError() },
+                          continueInsecurely: { tab.loadInsecurely($0) })
+                    .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
+                        ? PanelLayout.width + PanelLayout.inset : 0)
+                    .transition(.opacity)
+            }
+
+            if let page = tab.internalPage {
+                internalView(for: page)
+                    // Capri's own pages make room for the floating panel instead of hiding under it.
+                    .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
+                        ? PanelLayout.width + PanelLayout.inset : 0)
+                    .animation(.spring(response: 0.34, dampingFraction: 0.86), value: state.panel.isVisible)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let request = tab.permissionRequests.first {
+                PermissionPrompt(request: request, isPrivate: tab.isPrivate) { allowed, remember in
+                    tab.answer(request, allowed: allowed, remember: remember)
+                }
+                .id(request.id)
+                .padding(.top, 14)
+                // Centered over the page, clear of the floating panel.
+                .padding(.leading, state.panel.isVisible && !state.panel.isPinned
+                    ? PanelLayout.width + PanelLayout.inset : 0)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
+        .animation(.easeOut(duration: 0.2), value: tab.isBlank)
+        .animation(.easeOut(duration: 0.15), value: tab.internalPage)
+        .onChange(of: tab.isBlank, initial: true) { _, blank in
+            state.panel.setShowingBlankTab(blank)
+        }
+    }
+
+    @ViewBuilder
+    private func internalView(for page: InternalPage) -> some View {
+        switch page {
+        case .history:
+            HistoryPage(
+                open: { tab.load($0) },
+                openInNewTab: { state.openInNewTab($0, select: false) }
+            )
+        case .bookmarks:
+            BookmarksPage(
+                open: { tab.load($0) },
+                openInNewTab: { state.openInNewTab($0, select: false) }
+            )
+        }
+    }
+}
