@@ -35,6 +35,11 @@ final class TabStore: ObservableObject {
         self.isPrivate = isPrivate
         closedTabs = isPrivate ? ClosedTabList() : .shared
         configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
+        configuration.userContentController.addScriptMessageHandler(
+            messageRouter, contentWorld: .page, name: WebNotifications.handlerName
+        )
+        installUserScripts(for: SettingsStore.shared.values)
+        messageRouter.store = self
         newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
 
         // Settings that live on each web view are applied to open tabs as they change.
@@ -42,9 +47,24 @@ final class TabStore: ObservableObject {
             .dropFirst()
             .sink { [weak self] values in
                 MainActor.assumeIsolated {
-                    self?.tabs.forEach { $0.apply(values) }
+                    guard let self else { return }
+                    self.installUserScripts(for: values)
+                    self.tabs.forEach { $0.apply(values) }
                 }
             }
+    }
+
+    private let messageRouter = TabMessageRouter()
+
+    /// Page scripts are rebuilt when settings change, so the next page load sees them.
+    private func installUserScripts(for settings: BrowserSettings) {
+        let controller = configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WebNotifications.userScript(for: settings))
+    }
+
+    func tab(for webView: WKWebView?) -> BrowserTab? {
+        tabs.first { $0.webView === webView }
     }
 
     // MARK: - Tabs
@@ -149,6 +169,21 @@ final class TabStore: ObservableObject {
         // Present as Safari so sites serve their full desktop experience.
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         return configuration
+    }
+}
+
+/// Passes messages from page scripts to the tab they came from. Holds the store weakly,
+/// since the web view configuration keeps the router alive.
+@MainActor
+final class TabMessageRouter: NSObject, WKScriptMessageHandlerWithReply {
+    weak var store: TabStore?
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) async -> (Any?, String?) {
+        guard let tab = store?.tab(for: message.webView) else { return (nil, "No tab") }
+        return await tab.handleNotificationMessage(message)
     }
 }
 

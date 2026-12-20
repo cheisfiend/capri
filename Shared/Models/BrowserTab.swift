@@ -22,6 +22,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A page Capri draws itself (History, Bookmarks) showing in place of the web view.
     @Published private(set) var internalPage: InternalPage?
 
+    /// Sites asking for the camera, microphone, location or notifications; the first is on screen.
+    @Published private(set) var permissionRequests: [PermissionRequest] = []
+    /// Whether the page is using the camera or microphone right now.
+    @Published private(set) var isUsingCamera = false
+    @Published private(set) var isUsingMicrophone = false
+
     /// The history entry for the page on screen, so a title that arrives late can be saved.
     private var currentVisitID: HistoryEntry.ID?
 
@@ -122,6 +128,80 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         #endif
     }
 
+    // MARK: - Permissions
+
+    /// Settles a request from saved settings, or queues it for Capri's prompt.
+    private func requestPermission(host: String, kinds: [PermissionKind], decide: @escaping (Bool) -> Void) {
+        guard !host.isEmpty else { return decide(false) }
+        // A private window never reuses or saves answers, so it always asks.
+        if isPrivate {
+            enqueue(PermissionRequest(host: host, kinds: kinds, handler: decide))
+            return
+        }
+        if let request = PermissionPolicy.evaluate(host: host, kinds: kinds, decide: decide) {
+            enqueue(request)
+        }
+    }
+
+    private func enqueue(_ request: PermissionRequest) {
+        permissionRequests.append(request)
+    }
+
+    /// Answers the prompt on screen.
+    func answer(_ request: PermissionRequest, allowed: Bool, remember: Bool) {
+        request.answer(allowed, remember: remember && !isPrivate)
+        permissionRequests.removeAll { $0.id == request.id }
+    }
+
+    /// A new page cancels questions the old one asked.
+    private func cancelPermissionRequests() {
+        permissionRequests.forEach { $0.cancel() }
+        permissionRequests.removeAll()
+    }
+
+    /// Sites allowed to notify without saving the answer (private windows, or Remember off).
+    private var notificationHostsAllowedThisSession: Set<String> = []
+
+    /// Stops the camera and microphone.
+    func stopCapture() {
+        webView.setCameraCaptureState(.none)
+        webView.setMicrophoneCaptureState(.none)
+    }
+
+    /// Messages from the Notification script.
+    func handleNotificationMessage(_ message: WKScriptMessage) async -> (Any?, String?) {
+        guard let body = message.body as? [String: Any], let action = body["action"] as? String else {
+            return (nil, "Bad message")
+        }
+        let host = BrowserSettings.siteKey(message.frameInfo.securityOrigin.host)
+        let settings = SettingsStore.shared.values
+        switch action {
+        case "request":
+            let allowed: Bool = await withCheckedContinuation { continuation in
+                requestPermission(host: host, kinds: [.notifications]) { allowed in
+                    continuation.resume(returning: allowed)
+                }
+            }
+            if allowed { notificationHostsAllowedThisSession.insert(host) }
+            return (allowed ? "granted" : "denied", nil)
+        case "show":
+            let allowed = settings.decision(for: .notifications, host: host) == .allow
+                || (settings.allowNotifications && notificationHostsAllowedThisSession.contains(host))
+            guard allowed else { return (false, nil) }
+            let ok = await WebNotifications.shared.post(
+                title: body["title"] as? String ?? "",
+                body: body["body"] as? String ?? "",
+                tag: (body["tag"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                host: host,
+                id: body["id"] as? String ?? UUID().uuidString,
+                tab: self
+            )
+            return (ok, nil)
+        default:
+            return (nil, nil)
+        }
+    }
+
     // MARK: - Private
 
     private func observeWebView() {
@@ -150,6 +230,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             },
             webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.isLoading = webView.isLoading }
+            },
+            webView.observe(\.cameraCaptureState, options: [.initial, .new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.isUsingCamera = webView.cameraCaptureState != .none }
+            },
+            webView.observe(\.microphoneCaptureState, options: [.initial, .new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.isUsingMicrophone = webView.microphoneCaptureState != .none }
             },
             webView.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.estimatedProgress = webView.estimatedProgress }
@@ -197,6 +283,10 @@ extension BrowserTab: WKNavigationDelegate {
         decisionHandler(.allow, preferences)
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        cancelPermissionRequests()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshFavicon()
         recordVisit()
@@ -225,5 +315,36 @@ extension BrowserTab: WKUIDelegate {
 
     func webViewDidClose(_ webView: WKWebView) {
         onRequestClose?()
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        let kinds: [PermissionKind]
+        switch type {
+        case .camera: kinds = [.camera]
+        case .microphone: kinds = [.microphone]
+        case .cameraAndMicrophone: kinds = [.camera, .microphone]
+        @unknown default: kinds = [.camera, .microphone]
+        }
+        requestPermission(host: origin.host, kinds: kinds) { allowed in
+            decisionHandler(allowed ? .grant : .deny)
+        }
+    }
+
+    @available(macOS 27.0, iOS 27.0, *)
+    func webView(
+        _ webView: WKWebView,
+        requestGeolocationPermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        requestPermission(host: origin.host, kinds: [.location]) { allowed in
+            decisionHandler(allowed ? .grant : .deny)
+        }
     }
 }

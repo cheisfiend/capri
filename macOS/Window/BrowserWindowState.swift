@@ -39,6 +39,19 @@ final class BrowserWindowState: ObservableObject {
         tabs.closedTabs.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        // Clicking a website's notification brings back the tab that sent it.
+        NotificationCenter.default.publisher(for: WebNotifications.focusTabNotification)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let tab = note.object as? BrowserTab,
+                          self.tabs.tabs.contains(where: { $0 === tab }) else { return }
+                    self.tabs.select(tab)
+                    NSApp.activate()
+                    self.window?.makeKeyAndOrderFront(nil)
+                }
+            }
+            .store(in: &cancellables)
     }
 
     var selectedTab: BrowserTab? { tabs.selectedTab }

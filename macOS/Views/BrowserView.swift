@@ -103,6 +103,20 @@ private struct PageView: View {
                     .transition(.opacity)
             }
         }
+        .overlay(alignment: .top) {
+            if let request = tab.permissionRequests.first {
+                PermissionPrompt(request: request, isPrivate: tab.isPrivate) { allowed, remember in
+                    tab.answer(request, allowed: allowed, remember: remember)
+                }
+                .id(request.id)
+                .padding(.top, 14)
+                // Centered over the page, clear of the floating panel.
+                .padding(.leading, state.panel.isVisible && !state.panel.isPinned
+                    ? PanelLayout.width + PanelLayout.inset : 0)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .animation(.easeOut(duration: 0.15), value: tab.internalPage)
         .onChange(of: tab.isBlank, initial: true) { _, blank in

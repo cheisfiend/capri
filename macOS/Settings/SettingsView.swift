@@ -9,6 +9,10 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             PrivacySettings()
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
+            WebsitesSettings()
+                .tabItem { Label("Websites", systemImage: "globe") }
+            NotificationSettings()
+                .tabItem { Label("Notifications", systemImage: "bell.badge") }
             AdvancedSettings()
                 .tabItem { Label("Advanced", systemImage: "gearshape.2") }
         }
@@ -117,6 +121,158 @@ private struct PrivacySettings: View {
             await work()
             working = false
         }
+    }
+}
+
+// MARK: - Websites
+
+private struct WebsitesSettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+    @State private var kind: PermissionKind = .camera
+
+    private var sites: [String] {
+        store.values.sitePermissions
+            .filter { $0.value[kind] != nil }
+            .map(\.key)
+            .sorted()
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Permission", selection: $kind) {
+                    ForEach(PermissionKind.allCases) { kind in
+                        Label(kind.title, systemImage: kind.symbolName).tag(kind)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Section {
+                Picker("When a website asks to \(kind.requestPhrase)", selection: defaultBinding) {
+                    ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                if kind == .location {
+                    Text("Websites can ask for your location on macOS 27 and later. macOS also asks once whether Capri may use Location Services.")
+                } else if kind == .camera || kind == .microphone {
+                    Text("macOS also asks once whether Capri may use the \(kind.title.lowercased()).")
+                }
+            }
+
+            Section("Websites") {
+                if sites.isEmpty {
+                    Text("No websites yet. Answers you ask Capri to remember appear here.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(sites, id: \.self) { host in
+                        HStack {
+                            FaviconView(url: URL(string: "https://\(host)"))
+                            Text(host)
+                            Spacer()
+                            Picker(host, selection: siteBinding(host)) {
+                                ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            Button {
+                                store.values.setDecision(nil, for: kind, host: host)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Forget \(host)")
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 460)
+    }
+
+    private var defaultBinding: Binding<PermissionDecision> {
+        Binding(
+            get: { store.values.defaultDecision(for: kind) },
+            set: { store.values.defaultPermissions[kind] = $0 }
+        )
+    }
+
+    private func siteBinding(_ host: String) -> Binding<PermissionDecision> {
+        Binding(
+            get: { store.values.sitePermissions[host]?[kind] ?? .ask },
+            set: { store.values.setDecision($0, for: kind, host: host) }
+        )
+    }
+}
+
+// MARK: - Notifications
+
+private struct NotificationSettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+
+    private var sites: [(host: String, decision: PermissionDecision)] {
+        store.values.sitePermissions.compactMap { host, kinds in
+            kinds[.notifications].map { (host, $0) }
+        }
+        .sorted { $0.host < $1.host }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Allow websites to ask to send notifications", isOn: $store.values.allowNotifications)
+            } footer: {
+                Text("When this is off, no website can show notifications or ask to.")
+            }
+
+            Section("Websites") {
+                if sites.isEmpty {
+                    Text("No websites have asked yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(sites, id: \.host) { site in
+                        HStack {
+                            FaviconView(url: URL(string: "https://\(site.host)"))
+                            Text(site.host)
+                            Spacer()
+                            Picker(site.host, selection: Binding(
+                                get: { site.decision },
+                                set: { store.values.setDecision($0, for: .notifications, host: site.host) }
+                            )) {
+                                Text("Allow").tag(PermissionDecision.allow)
+                                Text("Deny").tag(PermissionDecision.deny)
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            Button {
+                                store.values.setDecision(nil, for: .notifications, host: site.host)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Forget \(site.host)")
+                        }
+                    }
+                }
+            }
+            .disabled(!store.values.allowNotifications)
+
+            Section {
+                LabeledContent("How Capri's notifications look") {
+                    Button("Open System Settings…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            } footer: {
+                Text("Banners, sounds and Focus are set for Capri as a whole in System Settings › Notifications.")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 420)
     }
 }
 

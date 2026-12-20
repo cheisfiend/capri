@@ -224,6 +224,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Capri;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Websites you allow can use your camera, for things like video calls.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Websites you allow can use your location, for things like maps and local results.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Websites you allow can use your location, for things like maps and local results.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Websites you allow can use your microphone, for things like calls and voice search.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -253,6 +257,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Capri;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Websites you allow can use your camera, for things like video calls.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Websites you allow can use your location, for things like maps and local results.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Websites you allow can use your location, for things like maps and local results.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Websites you allow can use your microphone, for things like calls and voice search.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
