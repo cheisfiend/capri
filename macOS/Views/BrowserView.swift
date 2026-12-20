@@ -4,7 +4,11 @@ import SwiftUI
 /// The content of one Capri window: the page, edge to edge, with the side panel
 /// floating over its leading edge.
 struct BrowserView: View {
-    @StateObject private var state = BrowserWindowState()
+    @StateObject private var state: BrowserWindowState
+
+    init(isPrivate: Bool = false) {
+        _state = StateObject(wrappedValue: BrowserWindowState(isPrivate: isPrivate))
+    }
     @FocusState private var addressFocused: Bool
 
     var body: some View {
@@ -90,7 +94,15 @@ private struct PageView: View {
                 .allowsHitTesting(tab.internalPage == nil)
 
             if tab.isBlank {
-                StartPage()
+                StartPage(isPrivate: tab.isPrivate)
+                    .transition(.opacity)
+            }
+
+            if let error = tab.loadError, tab.internalPage == nil {
+                ErrorPage(error: error, tryAgain: { tab.reload() }, goBack: { tab.dismissError() },
+                          continueInsecurely: { tab.loadInsecurely($0) })
+                    .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
+                        ? PanelLayout.width + PanelLayout.inset : 0)
                     .transition(.opacity)
             }
 

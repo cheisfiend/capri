@@ -14,20 +14,34 @@ struct AddressField: View {
 
     private var restingText: String {
         if let page = tab.internalPage { return page.title }
-        return AddressResolver.displayString(for: tab.url)
+        return AddressResolver.displayString(for: tab.displayURL)
     }
 
     private var editingText: String {
         if let page = tab.internalPage { return page.address }
-        return tab.url?.absoluteString ?? ""
+        return tab.displayURL?.absoluteString ?? ""
     }
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: leadingSymbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 14)
+            if showsSiteInfo {
+                Button {
+                    showingSiteInfo.toggle()
+                } label: {
+                    Image(systemName: leadingSymbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(symbolStyle)
+                        .frame(width: 14, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Connection and website settings")
+            } else {
+                Image(systemName: leadingSymbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14)
+            }
 
             TextField("Search or enter address", text: $text)
                 .textFieldStyle(.plain)
@@ -75,8 +89,15 @@ struct AddressField: View {
             LoadingBar(progress: tab.estimatedProgress, isLoading: tab.isLoading)
                 .padding(.horizontal, 6)
         }
+        // Anchored to the whole field, so the popover opens under it inside the panel.
+        .popover(isPresented: $showingSiteInfo, arrowEdge: .bottom) {
+            SiteInfoPopover(tab: tab)
+        }
         .onAppear { text = isFocused.wrappedValue ? editingText : restingText }
         .onChange(of: tab.url) { _, _ in
+            if !isFocused.wrappedValue { text = restingText }
+        }
+        .onChange(of: tab.loadError) { _, _ in
             if !isFocused.wrappedValue { text = restingText }
         }
         .onChange(of: tab.internalPage) { _, _ in
@@ -92,11 +113,25 @@ struct AddressField: View {
         return url.scheme == "http" || url.scheme == "https"
     }
 
+    @State private var showingSiteInfo = false
+
+    private var symbolStyle: AnyShapeStyle {
+        if tab.loadError?.isCertificateProblem == true { return AnyShapeStyle(.red) }
+        return tab.committedURL?.scheme == "https" ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)
+    }
+
+    private var showsSiteInfo: Bool {
+        guard !isFocused.wrappedValue, tab.internalPage == nil, tab.loadError == nil, let url = tab.url else { return false }
+        return url.scheme == "http" || url.scheme == "https"
+    }
+
     private var leadingSymbol: String {
         if isFocused.wrappedValue { return "magnifyingglass" }
         if let page = tab.internalPage { return page.symbolName }
+        if tab.loadError?.isCertificateProblem == true { return "lock.slash.fill" }
         if tab.url == nil { return "magnifyingglass" }
-        return tab.url?.scheme == "https" ? "lock.fill" : "globe"
+        if tab.committedURL?.scheme != "https" { return "exclamationmark.triangle.fill" }
+        return tab.hasOnlySecureContent ? "lock.fill" : "lock.open.fill"
     }
 
     private func commit() {

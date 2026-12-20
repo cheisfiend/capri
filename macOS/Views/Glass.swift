@@ -6,8 +6,8 @@ import SwiftUI
 extension View {
     /// The panel's own surface: frosted Liquid Glass, tinted so it never goes fully clear,
     /// with a lit edge and a layered shadow that lifts it off the page.
-    func panelGlass(cornerRadius: CGFloat, isFloating: Bool) -> some View {
-        modifier(PanelGlass(cornerRadius: cornerRadius, isFloating: isFloating))
+    func panelGlass(cornerRadius: CGFloat, isFloating: Bool, tint: Color? = nil) -> some View {
+        modifier(PanelGlass(cornerRadius: cornerRadius, isFloating: isFloating, tint: tint))
     }
 
     /// A raised glass surface for a control inside the panel, such as the address field
@@ -20,6 +20,8 @@ extension View {
 private struct PanelGlass: ViewModifier {
     let cornerRadius: CGFloat
     let isFloating: Bool
+    /// An extra color laid into the glass, such as purple for private windows.
+    var tint: Color?
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -27,9 +29,8 @@ private struct PanelGlass: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         // Frosting: enough of the window color laid into the glass that the page behind
         // only shows through as soft color, never as readable detail.
-        let frost = colorScheme == .dark
-            ? Color(white: 0.10).opacity(0.28)
-            : Color(white: 1.0).opacity(0.30)
+        let frost = tint.map { $0.opacity(colorScheme == .dark ? 0.30 : 0.22) }
+            ?? (colorScheme == .dark ? Color(white: 0.10).opacity(0.28) : Color(white: 1.0).opacity(0.30))
 
         content
             .background {

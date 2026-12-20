@@ -6,6 +6,7 @@ struct CapriCommands: Commands {
     @ObservedObject private var history = HistoryStore.shared
     @ObservedObject private var favicons = FaviconStore.shared
     @ObservedObject private var bookmarks = BookmarkStore.shared
+    @Environment(\.openWindow) private var openWindow
 
     /// Longest page title shown in the History and Bookmarks menus.
     static let menuTitleLimit = 40
@@ -13,6 +14,9 @@ struct CapriCommands: Commands {
     var body: some Commands {
         // File
         CommandGroup(after: .newItem) {
+            Button("New Private Window") { openWindow(id: "private") }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+
             Button("New Tab") { window?.newTab() }
                 .keyboardShortcut("t", modifiers: .command)
                 .disabled(window == nil)

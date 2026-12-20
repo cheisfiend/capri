@@ -113,6 +113,8 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     var blockAds = true
     var globalPrivacyControl = true
     var clearHistoryOnQuit = false
+    /// Sites where tracker and ad blocking is off, without `www.`.
+    var blockerExceptions: Set<String> = []
 
     // Security
     var httpsOnly = true
@@ -144,6 +146,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         blockAds = (try? c.decodeIfPresent(Bool.self, forKey: .blockAds)) ?? d.blockAds
         globalPrivacyControl = (try? c.decodeIfPresent(Bool.self, forKey: .globalPrivacyControl)) ?? d.globalPrivacyControl
         clearHistoryOnQuit = (try? c.decodeIfPresent(Bool.self, forKey: .clearHistoryOnQuit)) ?? d.clearHistoryOnQuit
+        blockerExceptions = (try? c.decodeIfPresent(Set<String>.self, forKey: .blockerExceptions)) ?? d.blockerExceptions
         httpsOnly = (try? c.decodeIfPresent(Bool.self, forKey: .httpsOnly)) ?? d.httpsOnly
         fraudulentWebsiteWarnings = (try? c.decodeIfPresent(Bool.self, forKey: .fraudulentWebsiteWarnings)) ?? d.fraudulentWebsiteWarnings
         enhancedSecurity = (try? c.decodeIfPresent(Bool.self, forKey: .enhancedSecurity)) ?? d.enhancedSecurity
@@ -172,6 +175,15 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         var site = sitePermissions[key] ?? [:]
         site[kind] = decision
         sitePermissions[key] = site.isEmpty ? nil : site
+    }
+
+    func blocksContent(on host: String) -> Bool {
+        (blockTrackers || blockAds) && !blockerExceptions.contains(Self.siteKey(host))
+    }
+
+    mutating func setBlocksContent(_ blocks: Bool, on host: String) {
+        let key = Self.siteKey(host)
+        if blocks { blockerExceptions.remove(key) } else { blockerExceptions.insert(key) }
     }
 
     /// Sites are stored by host without `www.`.

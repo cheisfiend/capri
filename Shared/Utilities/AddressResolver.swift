@@ -42,6 +42,12 @@ public enum AddressResolver {
         return searchURL(for: input)
     }
 
+    /// Addresses on this Mac or the local network, which HTTPS-Only leaves on http.
+    public static func isLocalAddress(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return isLocal(host)
+    }
+
     public static func searchURL(for query: String) -> URL? {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&+=?#")

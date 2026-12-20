@@ -28,6 +28,23 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isUsingCamera = false
     @Published private(set) var isUsingMicrophone = false
 
+    /// Why the last page failed to load, shown in place of the page until the next load.
+    @Published private(set) var loadError: LoadError?
+    /// The address of the page actually on screen. Unlike `url`, it doesn't change until a
+    /// new page has connected, so the lock never shows for a page that hasn't been verified.
+    @Published private(set) var committedURL: URL?
+
+    /// An http page HTTPS-Only is trying over https, so a failure can offer the http page.
+    private var pendingUpgrade: URL?
+    /// Sites the user chose to open without encryption in this tab.
+    private var insecureHostsAllowed: Set<String> = []
+
+    /// What the address field shows: a page that failed to load, or the current page.
+    var displayURL: URL? { loadError?.url ?? url }
+
+    /// Whether everything on the page came over an encrypted connection.
+    @Published private(set) var hasOnlySecureContent = false
+
     /// The history entry for the page on screen, so a title that arrives late can be saved.
     private var currentVisitID: HistoryEntry.ID?
 
@@ -41,11 +58,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var observations: [NSKeyValueObservation] = []
 
     /// A tab with no page loaded yet shows the start page.
-    var isBlank: Bool { url == nil && !isLoading && internalPage == nil }
+    var isBlank: Bool { url == nil && !isLoading && internalPage == nil && loadError == nil }
 
     /// The title to show in the tab list.
     var displayTitle: String {
         if let internalPage { return internalPage.title }
+        if let loadError { return loadError.url?.host ?? loadError.title }
         if !title.isEmpty { return title }
         if let url { return AddressResolver.displayString(for: url) }
         return "New Tab"
@@ -75,6 +93,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func load(_ url: URL) {
         internalPage = nil
+        loadError = nil
         webView.load(URLRequest(url: url))
     }
 
@@ -113,9 +132,23 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func reload() {
         if isLoading {
             webView.stopLoading()
+        } else if let failed = loadError?.url {
+            load(failed)
         } else {
             webView.reload()
         }
+    }
+
+    /// Opens a site over http after HTTPS-Only couldn't reach it securely, for this tab only.
+    func loadInsecurely(_ url: URL) {
+        if let host = url.host { insecureHostsAllowed.insert(host) }
+        load(url)
+    }
+
+    /// Leaves an error page: back to the previous page, or an empty tab.
+    func dismissError() {
+        loadError = nil
+        if webView.canGoBack { webView.goBack() }
     }
 
     /// Applies the settings that live on the web view itself. Per-page settings
@@ -231,6 +264,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.isLoading = webView.isLoading }
             },
+            webView.observe(\.hasOnlySecureContent, options: [.initial, .new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.hasOnlySecureContent = webView.hasOnlySecureContent }
+            },
             webView.observe(\.cameraCaptureState, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.isUsingCamera = webView.cameraCaptureState != .none }
             },
@@ -279,11 +315,62 @@ extension BrowserTab: WKNavigationDelegate {
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
         let settings = SettingsStore.shared.values
+        let url = navigationAction.request.url
         preferences.allowsContentJavaScript = settings.javaScriptEnabled
+
+        if #available(macOS 15.2, iOS 18.2, *) {
+            // HTTPS-Only: upgrade http pages to https, and warn before falling back to http.
+            // Pages asked for over https keep WebKit's strict handling, so a bad certificate
+            // ends at Capri's error page rather than a choice to continue over http.
+            // Local addresses are left alone, since they rarely have certificates.
+            let isLocal = url.map(AddressResolver.isLocalAddress) ?? false
+            let allowedInsecure = url?.host.map { insecureHostsAllowed.contains($0) } ?? false
+            if url?.scheme == "http", settings.httpsOnly, !isLocal, !allowedInsecure {
+                preferences.preferredHTTPSNavigationPolicy = .userMediatedFallbackToHTTP
+                if navigationAction.targetFrame?.isMainFrame ?? true { pendingUpgrade = url }
+            } else {
+                preferences.preferredHTTPSNavigationPolicy = .keepAsRequested
+            }
+        }
+        if #available(macOS 27.0, iOS 27.0, *) {
+            preferences.globalPrivacyControlEnabled = settings.globalPrivacyControl
+        }
+        if #available(macOS 26.4, iOS 26.4, *), settings.enhancedSecurity {
+            // No JavaScript JIT and stronger memory protection, in separate web processes.
+            preferences.securityRestrictionMode = .maximizeCompatibility
+        }
         decisionHandler(.allow, preferences)
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loadError = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        show(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        show(error)
+    }
+
+    private func show(_ error: Error) {
+        let error = error as NSError
+        // Stopped loads and downloads aren't failures worth a page.
+        if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain" && (error.code == 102 || error.code == 204) { return }
+        let failingURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? url
+        var loadError = LoadError(error: error, url: failingURL)
+        if let pendingUpgrade, pendingUpgrade.host == failingURL?.host {
+            loadError.offerInsecure(pendingUpgrade)
+        }
+        self.loadError = loadError
+        pendingUpgrade = nil
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        committedURL = webView.url
+        pendingUpgrade = nil
         cancelPermissionRequests()
     }
 
@@ -345,6 +432,69 @@ extension BrowserTab: WKUIDelegate {
     ) {
         requestPermission(host: origin.host, kinds: [.location]) { allowed in
             decisionHandler(allowed ? .grant : .deny)
+        }
+    }
+}
+
+/// A page that couldn't be loaded, and why, in words for the error page.
+struct LoadError: Equatable {
+    let url: URL?
+    private(set) var title: String
+    private(set) var message: String
+    /// The http address HTTPS-Only upgraded, which the user may open anyway, knowingly.
+    private(set) var insecureURL: URL?
+    /// The site's identity couldn't be verified. Capri never offers to continue anyway.
+    let isCertificateProblem: Bool
+    let code: Int
+
+    mutating func offerInsecure(_ url: URL) {
+        insecureURL = url
+        let host = url.host ?? "This site"
+        title = "This Site Doesn't Support a Secure Connection"
+        message = "HTTPS-Only mode tried to open \(host) over an encrypted connection, but the site doesn't offer one. If you continue, others on your network could see or change what you view and send. Don't enter passwords or payment details."
+    }
+
+    init(error: NSError, url: URL?) {
+        self.url = url
+        code = error.code
+        let host = url?.host ?? "This site"
+        let certificateCodes: Set<Int> = [
+            NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
+            NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
+            NSURLErrorClientCertificateRejected, NSURLErrorClientCertificateRequired,
+            NSURLErrorSecureConnectionFailed,
+        ]
+        isCertificateProblem = error.domain == NSURLErrorDomain && certificateCodes.contains(error.code)
+
+        switch (error.domain, error.code) {
+        case (NSURLErrorDomain, NSURLErrorServerCertificateHasBadDate):
+            title = "This Connection Isn't Private"
+            message = "The certificate for \(host) has expired or isn't valid yet, so Capri can't confirm the site is who it says it is. Someone could be trying to read or change what you send."
+        case (NSURLErrorDomain, NSURLErrorServerCertificateUntrusted),
+             (NSURLErrorDomain, NSURLErrorServerCertificateHasUnknownRoot),
+             (NSURLErrorDomain, NSURLErrorServerCertificateNotYetValid):
+            title = "This Connection Isn't Private"
+            message = "\(host) presented a certificate that isn't trusted, so Capri can't confirm the site is who it says it is. Someone could be pretending to be \(host) to steal passwords or other information."
+        case (NSURLErrorDomain, NSURLErrorSecureConnectionFailed),
+             (NSURLErrorDomain, NSURLErrorClientCertificateRejected),
+             (NSURLErrorDomain, NSURLErrorClientCertificateRequired):
+            title = "Can't Connect Securely"
+            message = "Capri couldn't set up a secure connection to \(host). The site may use outdated security that Capri doesn't allow."
+        case (NSURLErrorDomain, NSURLErrorNotConnectedToInternet):
+            title = "You're Not Connected to the Internet"
+            message = "Check your Wi-Fi or network connection, then try again."
+        case (NSURLErrorDomain, NSURLErrorCannotFindHost), (NSURLErrorDomain, NSURLErrorDNSLookupFailed):
+            title = "Can't Find This Site"
+            message = "Capri can't find the server \(host). Check the address for typos."
+        case (NSURLErrorDomain, NSURLErrorTimedOut):
+            title = "This Site Took Too Long to Respond"
+            message = "\(host) didn't answer in time. It may be down or busy."
+        case (NSURLErrorDomain, NSURLErrorCannotConnectToHost):
+            title = "Can't Connect to This Site"
+            message = "\(host) refused the connection."
+        default:
+            title = "Can't Open This Page"
+            message = error.localizedDescription
         }
     }
 }

@@ -13,6 +13,8 @@ struct SettingsView: View {
                 .tabItem { Label("Websites", systemImage: "globe") }
             NotificationSettings()
                 .tabItem { Label("Notifications", systemImage: "bell.badge") }
+            SecuritySettings()
+                .tabItem { Label("Security", systemImage: "lock.shield") }
             AdvancedSettings()
                 .tabItem { Label("Advanced", systemImage: "gearshape.2") }
         }
@@ -71,6 +73,22 @@ private struct PrivacySettings: View {
                 Toggle("Block ads", isOn: $store.values.blockAds)
                 Toggle("Ask websites not to sell or share my data (Global Privacy Control)",
                        isOn: $store.values.globalPrivacyControl)
+            }
+
+            if !store.values.blockerExceptions.isEmpty {
+                Section("Blocking is off for these websites") {
+                    ForEach(store.values.blockerExceptions.sorted(), id: \.self) { host in
+                        HStack {
+                            FaviconView(url: URL(string: "https://\(host)"))
+                            Text(host)
+                            Spacer()
+                            Button("Turn Blocking Back On") {
+                                store.values.setBlocksContent(true, on: host)
+                            }
+                            .buttonStyle(.link)
+                        }
+                    }
+                }
             }
 
             Section("History") {
@@ -273,6 +291,52 @@ private struct NotificationSettings: View {
         }
         .formStyle(.grouped)
         .frame(height: 420)
+    }
+}
+
+// MARK: - Security
+
+private struct SecuritySettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+
+    private var enhancedAvailable: Bool {
+        if #available(macOS 26.4, *) { return true }
+        return false
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Use HTTPS-Only mode", isOn: $store.values.httpsOnly)
+            } footer: {
+                Text("Capri opens every site over an encrypted connection, and warns you before opening one that only works without encryption.")
+            }
+
+            Section {
+                Toggle("Warn when visiting a fraudulent website", isOn: $store.values.fraudulentWebsiteWarnings)
+                Toggle("Block pop-up windows", isOn: $store.values.blockPopups)
+            } footer: {
+                Text("Fraud warnings use Safe Browsing; the addresses you visit aren't sent. Pages can still open windows when you click a link. Changes apply to new windows.")
+            }
+
+            Section {
+                Toggle("Enhanced security", isOn: $store.values.enhancedSecurity)
+                    .disabled(!enhancedAvailable)
+            } footer: {
+                Text(enhancedAvailable
+                     ? "Turns off the JavaScript just-in-time compiler and adds memory protections, which blocks many attacks on the browser itself. Some sites may run slower."
+                     : "Requires macOS 26.4 or later.")
+            }
+
+            Section {
+                LabeledContent("Certificates") {
+                    Text("Sites with invalid certificates are always blocked.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 440)
     }
 }
 

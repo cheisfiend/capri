@@ -61,7 +61,29 @@ final class TabStore: ObservableObject {
         let controller = configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WebNotifications.userScript(for: settings))
+        if #unavailable(macOS 27.0, iOS 27.0), settings.globalPrivacyControl {
+            // Older WebKit can't send the Sec-GPC header; at least tell scripts.
+            controller.addUserScript(WKUserScript(
+                source: "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true });",
+                injectionTime: .atDocumentStart, forMainFrameOnly: false
+            ))
+        }
+
+        configuration.preferences.isFraudulentWebsiteWarningEnabled = settings.fraudulentWebsiteWarnings
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = !settings.blockPopups
+
+        // Tracker and ad blocking: rule lists compile once and are cached on disk.
+        ruleListTask?.cancel()
+        ruleListTask = Task { [weak self] in
+            let lists = await ContentBlockers.shared.ruleLists(for: settings)
+            guard !Task.isCancelled, let self else { return }
+            let controller = self.configuration.userContentController
+            controller.removeAllContentRuleLists()
+            lists.forEach(controller.add)
+        }
     }
+
+    private var ruleListTask: Task<Void, Never>?
 
     func tab(for webView: WKWebView?) -> BrowserTab? {
         tabs.first { $0.webView === webView }

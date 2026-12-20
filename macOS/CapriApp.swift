@@ -20,6 +20,13 @@ struct CapriApp: App {
             CapriCommands()
         }
 
+        // Private windows: no history, and a website data store that is never written to disk.
+        WindowGroup("Private Window", id: "private") {
+            BrowserView(isPrivate: true)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 820)
+
         Settings {
             SettingsView()
         }

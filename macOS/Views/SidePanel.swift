@@ -36,7 +36,8 @@ struct SidePanel: View {
         }
         .padding(.horizontal, PanelLayout.padding)
         .padding(.bottom, PanelLayout.padding)
-        .panelGlass(cornerRadius: PanelLayout.cornerRadius, isFloating: isFloating)
+        .panelGlass(cornerRadius: PanelLayout.cornerRadius, isFloating: isFloating,
+                    tint: state.isPrivate ? Color.purple : nil)
     }
 
     // MARK: - Header
@@ -49,6 +50,14 @@ struct SidePanel: View {
 
         return HStack(spacing: 2) {
             Spacer(minLength: leadingRoom)
+            if state.isPrivate {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.purple)
+                    .help("Private Window: no history, and website data is erased when it closes")
+                    .accessibilityLabel("Private Window")
+                Spacer(minLength: 4)
+            }
             if let tab = state.selectedTab {
                 NavigationButtons(tab: tab)
             }
