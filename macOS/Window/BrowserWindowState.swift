@@ -15,8 +15,7 @@ final class BrowserWindowState: ObservableObject {
 
     weak var window: NSWindow?
 
-    /// Keeps the traffic lights inside the side panel.
-    var trafficLights: TrafficLightPositioner?
+    private var windowObservers: [NSObjectProtocol] = []
 
     private var cancellables: Set<AnyCancellable> = []
 
@@ -56,6 +55,21 @@ final class BrowserWindowState: ObservableObject {
     func reload() { selectedTab?.reload() }
     func goBack() { selectedTab?.goBack() }
     func goForward() { selectedTab?.goForward() }
+
+    /// AppKit can bring its own window buttons back, for example after full screen.
+    /// Hide them again whenever that might have happened.
+    func observeWindowButtons(of window: NSWindow) {
+        let names: [Notification.Name] = [
+            NSWindow.didExitFullScreenNotification,
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didResizeNotification,
+        ]
+        windowObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
+                MainActor.assumeIsolated { window?.hideStandardWindowButtons() }
+            }
+        }
+    }
 
     /// Gives keyboard focus back to the page, e.g. after leaving the address field.
     func focusWebView() {

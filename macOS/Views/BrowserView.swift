@@ -48,16 +48,6 @@ struct BrowserView: View {
         .onChange(of: addressFocused) { _, focused in
             state.panel.setEditingAddress(focused)
         }
-        .onChange(of: panel.isVisible) { _, visible in
-            if visible { state.trafficLights?.isActive = true }
-            state.window?.setTrafficLightsVisible(visible)
-            if !visible {
-                // Shrink the title bar back once the buttons have faded out.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    if !state.panel.isVisible { state.trafficLights?.isActive = false }
-                }
-            }
-        }
         .onAppear {
             if state.selectedTab?.isBlank == true { state.focusAddress() }
         }
@@ -73,15 +63,9 @@ struct BrowserView: View {
         window.isMovableByWindowBackground = false
         window.tabbingMode = .disallowed
 
-        // Seat the traffic lights inside the panel, centered on its header row.
-        state.trafficLights = TrafficLightPositioner(
-            window: window,
-            leading: PanelLayout.trafficLightsLeading,
-            centerY: PanelLayout.headerCenterY
-        )
-        state.trafficLights?.isActive = state.panel.isVisible
-
-        window.setTrafficLightsVisible(state.panel.isVisible, animated: false)
+        // Capri shows its own window buttons inside the side panel.
+        window.hideStandardWindowButtons()
+        state.observeWindowButtons(of: window)
     }
 }
 

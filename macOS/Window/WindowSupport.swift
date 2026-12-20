@@ -65,112 +65,88 @@ struct VisualEffectBackground: NSViewRepresentable {
 }
 
 extension NSWindow {
-    /// Fades the close, minimize and zoom buttons in or out with the side panel.
-    func setTrafficLightsVisible(_ visible: Bool, animated: Bool = true) {
-        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
-            .compactMap { standardWindowButton($0) }
-        guard !buttons.isEmpty else { return }
+    static let standardButtonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
 
-        if visible {
-            buttons.forEach { $0.isHidden = false }
-        }
-        let duration = animated ? 0.18 : 0
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            buttons.forEach { $0.animator().alphaValue = visible ? 1 : 0 }
-        }
-        if !visible {
-            // Hidden buttons must not stay clickable. Hide them once the fade ends,
-            // unless something asked for them back in the meantime.
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(duration))
-                buttons.forEach { if $0.alphaValue == 0 { $0.isHidden = true } }
-            }
+    /// Hides AppKit's own close, minimize and zoom buttons. Capri draws its own set
+    /// inside the side panel (see `WindowButtons`), so they move with the panel.
+    func hideStandardWindowButtons() {
+        for type in Self.standardButtonTypes {
+            standardWindowButton(type)?.isHidden = true
         }
     }
 }
 
-/// Moves the window's close, minimize and zoom buttons to a custom spot, so they sit
-/// inside the side panel instead of at AppKit's default position.
+/// Real macOS close, minimize and zoom buttons that live inside a SwiftUI view.
 ///
-/// AppKit lays the buttons out again whenever the window resizes or changes state,
-/// so this re-applies the position after each of those events.
-@MainActor
-final class TrafficLightPositioner {
+/// The buttons come from `NSWindow.standardWindowButton(_:for:)`, so they look and behave like
+/// the system ones: colors, the inactive-window grey, and the symbols that appear on hover.
+struct WindowButtons: NSViewRepresentable {
+    func makeNSView(context: Context) -> ButtonsView { ButtonsView() }
+    func updateNSView(_ view: ButtonsView, context: Context) {}
 
-    /// Distance from the window's leading edge to the close button.
-    let leading: CGFloat
-    /// Distance from the window's top edge to the buttons' vertical center.
-    let centerY: CGFloat
-
-    private weak var window: NSWindow?
-    private var observers: [NSObjectProtocol] = []
-    private var spacing: CGFloat?
-    private var defaultHeight: CGFloat?
-
-    /// When off, the title bar goes back to its normal height, so a tall title bar
-    /// never sits over the top of the page while the panel is hidden.
-    var isActive = true {
-        didSet { if isActive != oldValue { apply() } }
-    }
-
-    init(window: NSWindow, leading: CGFloat, centerY: CGFloat) {
-        self.window = window
-        self.leading = leading
-        self.centerY = centerY
-
-        let names: [Notification.Name] = [
-            NSWindow.didResizeNotification,
-            NSWindow.didEndLiveResizeNotification,
-            NSWindow.didBecomeKeyNotification,
-            NSWindow.didResignKeyNotification,
-            NSWindow.didExitFullScreenNotification,
-            NSWindow.didChangeBackingPropertiesNotification,
-        ]
-        observers = names.map { name in
-            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.apply() }
+    final class ButtonsView: NSView {
+        private let buttons: [NSButton]
+        private let spacing: CGFloat = 6
+        private var isMouseInside = false {
+            didSet {
+                if isMouseInside != oldValue { buttons.forEach { $0.needsDisplay = true } }
             }
         }
-        apply()
-    }
 
-    deinit {
-        for observer in observers {
-            NotificationCenter.default.removeObserver(observer)
+        init() {
+            let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+            buttons = NSWindow.standardButtonTypes.compactMap {
+                NSWindow.standardWindowButton($0, for: style)
+            }
+            super.init(frame: .zero)
+
+            var x: CGFloat = 0
+            for button in buttons {
+                button.setFrameOrigin(NSPoint(x: x, y: 0))
+                addSubview(button)
+                x += button.frame.width + spacing
+            }
+            setFrameSize(intrinsicContentSize)
         }
-    }
 
-    func apply() {
-        guard let window, !window.styleMask.contains(.fullScreen) else { return }
-        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
-            .compactMap { window.standardWindowButton($0) }
-        guard buttons.count == 3,
-              let titlebarView = buttons[0].superview,
-              let container = titlebarView.superview else { return }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-        // Remember AppKit's own layout the first time through.
-        if spacing == nil {
-            spacing = buttons[1].frame.minX - buttons[0].frame.minX
-            defaultHeight = container.frame.height
+        override var intrinsicContentSize: NSSize {
+            guard let last = buttons.last else { return .zero }
+            return NSSize(width: last.frame.maxX, height: buttons.map(\.frame.height).max() ?? 0)
         }
-        let spacing = spacing ?? 20
-        let buttonHeight = buttons[0].frame.height
 
-        // Make the title bar tall enough to hold the buttons at the new height.
-        let height = isActive ? centerY * 2 : (defaultHeight ?? 28)
-        var containerFrame = container.frame
-        containerFrame.size.height = height
-        containerFrame.origin.y = window.frame.height - height
-        container.frame = containerFrame
-        titlebarView.frame = container.bounds
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            let actions: [Selector] = [
+                #selector(NSWindow.performClose(_:)),
+                #selector(NSWindow.performMiniaturize(_:)),
+                #selector(NSWindow.performZoom(_:)),
+            ]
+            for (button, action) in zip(buttons, actions) where button.target == nil && button.action == nil {
+                button.target = window
+                button.action = action
+            }
+        }
 
-        // The title bar view is not flipped: y counts up from its bottom edge.
-        for (index, button) in buttons.enumerated() {
-            button.setFrameOrigin(NSPoint(
-                x: leading + CGFloat(index) * spacing,
-                y: (height - buttonHeight) / 2
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            for area in trackingAreas { removeTrackingArea(area) }
+            addTrackingArea(NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
             ))
         }
+
+        override func mouseEntered(with event: NSEvent) { isMouseInside = true }
+        override func mouseExited(with event: NSEvent) { isMouseInside = false }
+
+        /// AppKit asks the buttons' superview whether the pointer is over the group,
+        /// to decide when to draw the close/minimize/zoom symbols.
+        @objc func _mouseInGroup(_ button: NSButton) -> Bool { isMouseInside }
     }
 }

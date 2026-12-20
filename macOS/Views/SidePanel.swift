@@ -9,13 +9,6 @@ enum PanelLayout {
     static let cornerRadius: CGFloat = 14
     static let headerTopPadding: CGFloat = 8
     static let headerHeight: CGFloat = 28
-
-    /// Vertical center of the header row, measured from the window's top edge.
-    static var headerCenterY: CGFloat { inset + headerTopPadding + headerHeight / 2 }
-    /// Where the close button starts, measured from the window's leading edge.
-    static var trafficLightsLeading: CGFloat { inset + 14 }
-    /// Room kept clear at the start of the header row for the three buttons.
-    static let trafficLightsReserve: CGFloat = 68
 }
 
 /// The floating panel: navigation controls, the address field and the tab list.
@@ -56,10 +49,13 @@ struct SidePanel: View {
     // MARK: - Header
 
     private var header: some View {
-        // The traffic lights are moved onto this row (see TrafficLightPositioner),
-        // so keep its leading end clear for them.
+        // The window's close, minimize and zoom buttons live here, inside the panel,
+        // so they slide in and out with it.
         HStack(spacing: 2) {
-            Spacer(minLength: PanelLayout.trafficLightsReserve)
+            WindowButtons()
+                .fixedSize()
+                .padding(.leading, 4)
+            Spacer(minLength: 8)
             if let tab = state.selectedTab {
                 NavigationButtons(tab: tab)
             }
