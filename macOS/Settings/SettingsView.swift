@@ -1,0 +1,237 @@
+import SwiftUI
+import WebKit
+
+/// Capri's Settings window (⌘,).
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings()
+                .tabItem { Label("General", systemImage: "gearshape") }
+            PrivacySettings()
+                .tabItem { Label("Privacy", systemImage: "hand.raised") }
+            AdvancedSettings()
+                .tabItem { Label("Advanced", systemImage: "gearshape.2") }
+        }
+        .frame(width: 620)
+    }
+}
+
+// MARK: - General
+
+private struct GeneralSettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Appearance", selection: $store.values.appearance) {
+                    ForEach(AppearanceSetting.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Section {
+                Picker("Search engine", selection: $store.values.searchEngine) {
+                    ForEach(SearchEngine.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                Text("Used when what you type in the address field isn't an address.")
+            }
+
+            Section {
+                Picker("New windows and tabs open with", selection: $store.values.newPage) {
+                    ForEach(NewPageSetting.allCases) { Text($0.title).tag($0) }
+                }
+                TextField("Homepage", text: $store.values.homepage, prompt: Text("https://example.com"))
+                    .disabled(store.values.newPage != .homepage)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 360)
+    }
+}
+
+// MARK: - Privacy
+
+private struct PrivacySettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+    @State private var showingWebsiteData = false
+    @State private var confirmRemoveData = false
+    @State private var confirmEraseAll = false
+    @State private var working = false
+
+    var body: some View {
+        Form {
+            Section("Tracking") {
+                Toggle("Block trackers", isOn: $store.values.blockTrackers)
+                Toggle("Block ads", isOn: $store.values.blockAds)
+                Toggle("Ask websites not to sell or share my data (Global Privacy Control)",
+                       isOn: $store.values.globalPrivacyControl)
+            }
+
+            Section("History") {
+                Toggle("Clear history when Capri quits", isOn: $store.values.clearHistoryOnQuit)
+            }
+
+            Section {
+                LabeledContent("Cookies and website data") {
+                    Button("Manage Website Data…") { showingWebsiteData = true }
+                }
+                LabeledContent("Remove all cookies, caches and site storage") {
+                    Button("Remove All Website Data…") { confirmRemoveData = true }
+                }
+                LabeledContent("Erase history, website data and site icons") {
+                    Button("Erase All Browsing Data…", role: .destructive) { confirmEraseAll = true }
+                }
+            } header: {
+                Text("Website Data")
+            } footer: {
+                Text("Removing website data signs you out of websites. Bookmarks and settings are kept.")
+            }
+            .disabled(working)
+        }
+        .formStyle(.grouped)
+        .frame(height: 500)
+        .sheet(isPresented: $showingWebsiteData) {
+            WebsiteDataView()
+        }
+        .confirmationDialog("Remove all website data?", isPresented: $confirmRemoveData) {
+            Button("Remove Now", role: .destructive) {
+                run { await BrowsingData.removeAllWebsiteData() }
+            }
+        } message: {
+            Text("This removes cookies, caches and storage for every website, and signs you out of them. It can't be undone.")
+        }
+        .confirmationDialog("Erase all browsing data?", isPresented: $confirmEraseAll) {
+            Button("Erase", role: .destructive) {
+                run { await BrowsingData.eraseAll() }
+            }
+        } message: {
+            Text("This erases your history, recently closed tabs, saved site icons, and all cookies, caches and website storage. Bookmarks and settings are kept. It can't be undone.")
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async -> Void) {
+        working = true
+        Task {
+            await work()
+            working = false
+        }
+    }
+}
+
+// MARK: - Advanced
+
+private struct AdvancedSettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Enable JavaScript", isOn: $store.values.javaScriptEnabled)
+            } footer: {
+                Text("Many websites don't work without JavaScript.")
+            }
+
+            Section {
+                Toggle("Allow Web Inspector", isOn: $store.values.webInspectorEnabled)
+            } footer: {
+                Text("Adds Inspect Element to the page's context menu, for web developers.")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 260)
+    }
+}
+
+// MARK: - Website data
+
+/// Lists the websites that have stored data, with search and removal per site.
+struct WebsiteDataView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var records: [WKWebsiteDataRecord] = []
+    @State private var selection = Set<String>()
+    @State private var query = ""
+    @State private var loading = true
+
+    private var filtered: [WKWebsiteDataRecord] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let sorted = records.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+        guard !trimmed.isEmpty else { return sorted }
+        return sorted.filter { $0.displayName.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Website Data")
+                    .font(.headline)
+                Spacer()
+                PageSearchField(prompt: "Search", text: $query)
+            }
+            Text("These websites have stored cookies, caches or other data on this Mac.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            List(filtered, id: \.displayName, selection: $selection) { record in
+                HStack {
+                    FaviconView(url: URL(string: "https://\(record.displayName)"))
+                    Text(record.displayName)
+                    Spacer()
+                    Text(Self.describe(record.dataTypes))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .overlay {
+                if loading {
+                    ProgressView()
+                } else if filtered.isEmpty {
+                    Text(records.isEmpty ? "No website data" : "No matches")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 280)
+            .onDeleteCommand { remove(selection) }
+
+            HStack {
+                Button("Remove") { remove(selection) }
+                    .disabled(selection.isEmpty)
+                Button("Remove All") { remove(Set(records.map(\.displayName))) }
+                    .disabled(records.isEmpty)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 460)
+        .task { await reload() }
+    }
+
+    private func reload() async {
+        loading = true
+        records = await WKWebsiteDataStore.default().dataRecords(ofTypes: BrowsingData.allWebsiteDataTypes)
+        loading = false
+    }
+
+    private func remove(_ names: Set<String>) {
+        let doomed = records.filter { names.contains($0.displayName) }
+        guard !doomed.isEmpty else { return }
+        Task {
+            await WKWebsiteDataStore.default().removeData(ofTypes: BrowsingData.allWebsiteDataTypes, for: doomed)
+            selection.subtract(names)
+            await reload()
+        }
+    }
+
+    private static func describe(_ types: Set<String>) -> String {
+        var parts: [String] = []
+        if types.contains(WKWebsiteDataTypeCookies) { parts.append("Cookies") }
+        if types.contains(where: { $0.localizedCaseInsensitiveContains("Cache") }) { parts.append("Cache") }
+        if types.contains(where: { $0.localizedCaseInsensitiveContains("Storage") || $0.contains("IndexedDB") || $0.contains("Database") }) {
+            parts.append("Storage")
+        }
+        return parts.isEmpty ? "Data" : parts.joined(separator: ", ")
+    }
+}

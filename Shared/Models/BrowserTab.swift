@@ -56,9 +56,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         #endif
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        #if DEBUG
-        webView.isInspectable = true
-        #endif
+        apply(SettingsStore.shared.values)
 
         observeWebView()
 
@@ -112,6 +110,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else {
             webView.reload()
         }
+    }
+
+    /// Applies the settings that live on the web view itself. Per-page settings
+    /// (JavaScript, HTTPS, privacy signals) are applied to each navigation instead.
+    func apply(_ settings: BrowserSettings) {
+        #if DEBUG
+        webView.isInspectable = true
+        #else
+        webView.isInspectable = settings.webInspectorEnabled
+        #endif
     }
 
     // MARK: - Private
@@ -178,6 +186,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 // MARK: - WKNavigationDelegate
 
 extension BrowserTab: WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences,
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
+    ) {
+        let settings = SettingsStore.shared.values
+        preferences.allowsContentJavaScript = settings.javaScriptEnabled
+        decisionHandler(.allow, preferences)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshFavicon()
         recordVisit()

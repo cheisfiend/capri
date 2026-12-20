@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import WebKit
 
@@ -28,11 +29,22 @@ final class TabStore: ObservableObject {
         tabs.firstIndex { $0.id == selectedTabID }
     }
 
+    private var settingsObserver: AnyCancellable?
+
     init(initialURL: URL? = nil, isPrivate: Bool = false) {
         self.isPrivate = isPrivate
         closedTabs = isPrivate ? ClosedTabList() : .shared
         configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
-        newTab(url: initialURL)
+        newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
+
+        // Settings that live on each web view are applied to open tabs as they change.
+        settingsObserver = SettingsStore.shared.$values
+            .dropFirst()
+            .sink { [weak self] values in
+                MainActor.assumeIsolated {
+                    self?.tabs.forEach { $0.apply(values) }
+                }
+            }
     }
 
     // MARK: - Tabs
@@ -40,7 +52,8 @@ final class TabStore: ObservableObject {
     /// Opens a new tab after the selected one.
     @discardableResult
     func newTab(url: URL? = nil, select: Bool = true) -> BrowserTab {
-        insert(BrowserTab(configuration: configuration, url: url, isPrivate: isPrivate), select: select)
+        let start = url ?? (select ? SettingsStore.shared.values.newPageURL : nil)
+        return insert(BrowserTab(configuration: configuration, url: start, isPrivate: isPrivate), select: select)
     }
 
     func select(_ tab: BrowserTab) {
@@ -161,5 +174,9 @@ final class ClosedTabList: ObservableObject {
 
     func remove(_ tab: ClosedTab) {
         items.removeAll { $0.id == tab.id }
+    }
+
+    func removeAll() {
+        items.removeAll()
     }
 }

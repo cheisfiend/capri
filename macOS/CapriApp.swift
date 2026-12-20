@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct CapriApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
         // Capri has its own tabs in the side panel, so turn off AppKit's window tabs.
@@ -17,6 +18,10 @@ struct CapriApp: App {
         .defaultSize(width: 1280, height: 820)
         .commands {
             CapriCommands()
+        }
+
+        Settings {
+            SettingsView()
         }
     }
 }
