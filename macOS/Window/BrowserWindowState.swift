@@ -15,7 +15,12 @@ final class BrowserWindowState: ObservableObject {
 
     weak var window: NSWindow?
 
-    private var windowObservers: [NSObjectProtocol] = []
+    /// The window's real close, minimize and zoom buttons, shown with the panel.
+    var trafficLights: NativeTrafficLights?
+
+    /// Where those buttons sit, so the panel header can make room for them and line up.
+    @Published var trafficLightsCenterY: CGFloat = 26
+    @Published var trafficLightsTrailingX: CGFloat = 76
 
     private var cancellables: Set<AnyCancellable> = []
 
@@ -55,21 +60,6 @@ final class BrowserWindowState: ObservableObject {
     func reload() { selectedTab?.reload() }
     func goBack() { selectedTab?.goBack() }
     func goForward() { selectedTab?.goForward() }
-
-    /// AppKit can bring its own window buttons back, for example after full screen.
-    /// Hide them again whenever that might have happened.
-    func observeWindowButtons(of window: NSWindow) {
-        let names: [Notification.Name] = [
-            NSWindow.didExitFullScreenNotification,
-            NSWindow.didBecomeKeyNotification,
-            NSWindow.didResizeNotification,
-        ]
-        windowObservers = names.map { name in
-            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
-                MainActor.assumeIsolated { window?.hideStandardWindowButtons() }
-            }
-        }
-    }
 
     /// Gives keyboard focus back to the page, e.g. after leaving the address field.
     func focusWebView() {

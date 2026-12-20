@@ -48,6 +48,9 @@ struct BrowserView: View {
         .onChange(of: addressFocused) { _, focused in
             state.panel.setEditingAddress(focused)
         }
+        .onChange(of: panel.isVisible) { _, visible in
+            state.trafficLights?.setVisible(visible)
+        }
         .onAppear {
             if state.selectedTab?.isBlank == true { state.focusAddress() }
         }
@@ -63,9 +66,12 @@ struct BrowserView: View {
         window.isMovableByWindowBackground = false
         window.tabbingMode = .disallowed
 
-        // Capri shows its own window buttons inside the side panel.
-        window.hideStandardWindowButtons()
-        state.observeWindowButtons(of: window)
+        // Show the real window buttons inside the panel's header, only while it is open.
+        let lights = NativeTrafficLights(window: window)
+        state.trafficLights = lights
+        state.trafficLightsCenterY = lights.centerY
+        state.trafficLightsTrailingX = lights.trailingX
+        lights.setVisible(state.panel.isVisible, animated: false)
     }
 }
 

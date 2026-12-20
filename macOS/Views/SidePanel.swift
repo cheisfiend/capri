@@ -7,7 +7,6 @@ enum PanelLayout {
     static let inset: CGFloat = 8
     static let padding: CGFloat = 10
     static let cornerRadius: CGFloat = 14
-    static let headerTopPadding: CGFloat = 8
     static let headerHeight: CGFloat = 28
 }
 
@@ -49,12 +48,13 @@ struct SidePanel: View {
     // MARK: - Header
 
     private var header: some View {
-        // The window's close, minimize and zoom buttons live here, inside the panel,
-        // so they slide in and out with it.
-        HStack(spacing: 2) {
-            WindowButtons { [weak state] in state?.window }
-                .padding(.leading, 4)
-            Spacer(minLength: 8)
+        // The window's real close, minimize and zoom buttons appear at the start of this
+        // row (see NativeTrafficLights): keep room for them and center the row on them.
+        let topPadding = max(0, state.trafficLightsCenterY - PanelLayout.inset - PanelLayout.headerHeight / 2)
+        let leadingRoom = max(0, state.trafficLightsTrailingX - PanelLayout.inset - PanelLayout.padding + 8)
+
+        return HStack(spacing: 2) {
+            Spacer(minLength: leadingRoom)
             if let tab = state.selectedTab {
                 NavigationButtons(tab: tab)
             }
@@ -67,7 +67,7 @@ struct SidePanel: View {
             }
         }
         .frame(height: PanelLayout.headerHeight)
-        .padding(.top, PanelLayout.headerTopPadding)
+        .padding(.top, topPadding)
         .background(WindowDragArea())
     }
 

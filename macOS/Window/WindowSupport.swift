@@ -64,126 +64,113 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
-extension NSWindow {
-    static let standardButtonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-
-    /// Hides AppKit's own close, minimize and zoom buttons. Capri draws its own set
-    /// inside the side panel (see `WindowButtons`), so they move with the panel.
-    func hideStandardWindowButtons() {
-        for type in Self.standardButtonTypes {
-            standardWindowButton(type)?.isHidden = true
-        }
-    }
-}
-
-/// Close, minimize and full screen buttons drawn in SwiftUI, so they live inside the
-/// side panel and slide, fade and clip with it.
+/// Shows the window's real close, minimize and zoom buttons only while the side panel
+/// is open, sitting inside the panel's header.
 ///
-/// AppKit's own buttons cannot be moved for good (the title bar keeps laying them out
-/// again), and copies made with `NSWindow.standardWindowButton(_:for:)` lose their group
-/// hover and get hidden along with AppKit's on macOS 27. These match the system look:
-/// colored while the window is active, grey while it is not, and the ×, − and
-/// full screen symbols on all three while the pointer is over any of them.
-struct WindowButtons: View {
-    var window: () -> NSWindow?
+/// macOS will not let the buttons be moved or slid around, so the panel is laid out
+/// around them instead. An empty unified toolbar makes the title bar taller, which
+/// moves the buttons down and in to where the panel's header row is. The toolbar is
+/// only attached while the panel shows, so when it hides the top of the page takes
+/// clicks again. The buttons fade with the panel rather than slide with it.
+@MainActor
+final class NativeTrafficLights {
 
-    @State private var isHovering = false
-    @Environment(\.controlActiveState) private var activeState
+    static let fadeDuration: TimeInterval = 0.18
 
-    static let diameter: CGFloat = 12
-    static let spacing: CGFloat = 8
+    private weak var window: NSWindow?
+    private let toolbar: NSToolbar = {
+        let toolbar = NSToolbar(identifier: "CapriTrafficLightsToolbar")
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        return toolbar
+    }()
+    private var pendingHide: DispatchWorkItem?
+    private var observers: [NSObjectProtocol] = []
+    private var isVisible = false
 
-    private var showsColor: Bool { isHovering || activeState == .key || activeState == .active }
+    /// Where the buttons end up with the toolbar attached, measured from the window's
+    /// top-left corner: the vertical center of the row and the zoom button's trailing edge.
+    private(set) var centerY: CGFloat = 26
+    private(set) var trailingX: CGFloat = 76
 
-    var body: some View {
-        HStack(spacing: Self.spacing) {
-            WindowButton(kind: .close, showsColor: showsColor, showsSymbol: isHovering) {
-                window()?.performClose(nil)
+    init(window: NSWindow) {
+        self.window = window
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+        measure()
+
+        // In full screen macOS shows the buttons in its own top bar, and the toolbar
+        // would only cover the top of the panel. Take it away there; put it back after.
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.window?.toolbar = nil }
+        })
+        observers.append(center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.setVisible(self.isVisible, animated: false)
             }
-            WindowButton(kind: .minimize, showsColor: showsColor, showsSymbol: isHovering) {
-                window()?.performMiniaturize(nil)
-            }
-            WindowButton(kind: .zoom, showsColor: showsColor, showsSymbol: isHovering) {
-                // Like the system button: full screen, or zoom with Option held.
-                if NSEvent.modifierFlags.contains(.option) {
-                    window()?.performZoom(nil)
-                } else {
-                    window()?.toggleFullScreen(nil)
-                }
-            }
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .onHover { isHovering = $0 }
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct WindowButton: View {
-    enum Kind {
-        case close, minimize, zoom
-
-        var fill: Color {
-            switch self {
-            case .close: Color(red: 1.00, green: 0.37, blue: 0.34)
-            case .minimize: Color(red: 1.00, green: 0.74, blue: 0.18)
-            case .zoom: Color(red: 0.16, green: 0.78, blue: 0.25)
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .close: "xmark"
-            case .minimize: "minus"
-            case .zoom: "arrow.up.left.and.arrow.down.right"
-            }
-        }
-
-        var label: String {
-            switch self {
-            case .close: "Close"
-            case .minimize: "Minimize"
-            case .zoom: "Full Screen"
-            }
-        }
+        })
     }
 
-    let kind: Kind
-    let showsColor: Bool
-    let showsSymbol: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            EmptyView()
-        }
-        .buttonStyle(WindowButtonStyle(kind: kind, showsColor: showsColor, showsSymbol: showsSymbol))
-        .accessibilityLabel(kind.label)
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
-}
 
-private struct WindowButtonStyle: ButtonStyle {
-    let kind: WindowButton.Kind
-    let showsColor: Bool
-    let showsSymbol: Bool
+    private var buttons: [NSButton] {
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { window?.standardWindowButton($0) }
+    }
 
-    func makeBody(configuration: Configuration) -> some View {
-        let size = WindowButtons.diameter
-        ZStack {
-            Circle()
-                .fill(showsColor ? AnyShapeStyle(kind.fill) : AnyShapeStyle(Color.primary.opacity(0.2)))
-            Circle()
-                .strokeBorder(.black.opacity(showsColor ? 0.12 : 0.06), lineWidth: 0.5)
-            if showsSymbol {
-                Image(systemName: kind.symbol)
-                    .font(.system(size: kind == .zoom ? 6 : 7.5, weight: .bold))
-                    .foregroundStyle(.black.opacity(0.55))
+    func setVisible(_ visible: Bool, animated: Bool = true) {
+        guard let window else { return }
+        pendingHide?.cancel()
+        pendingHide = nil
+        isVisible = visible
+        let isFullScreen = window.styleMask.contains(.fullScreen)
+        let duration = animated ? Self.fadeDuration : 0
+
+        if visible {
+            // Attach the toolbar while the buttons are still transparent, so the
+            // move to their new spot is never seen.
+            if window.toolbar == nil && !isFullScreen { window.toolbar = toolbar }
+            buttons.forEach { $0.isHidden = false }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                buttons.forEach { $0.animator().alphaValue = 1 }
             }
-            if configuration.isPressed {
-                Circle().fill(.black.opacity(0.18))
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                buttons.forEach { $0.animator().alphaValue = 0 }
             }
+            // Once faded, take the buttons and the tall title bar away, so neither
+            // keeps taking clicks over the page.
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.buttons.forEach { $0.isHidden = true }
+                window.toolbar = nil
+            }
+            pendingHide = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
         }
-        .frame(width: size, height: size)
-        .contentShape(Circle())
+    }
+
+    /// Reads where AppKit puts the buttons with the toolbar attached.
+    private func measure() {
+        guard let window else { return }
+        let hadToolbar = window.toolbar != nil
+        if !hadToolbar { window.toolbar = toolbar }
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        if let close = window.standardWindowButton(.closeButton),
+           let zoom = window.standardWindowButton(.zoomButton),
+           let superview = close.superview {
+            let closeFrame = superview.convert(close.frame, to: nil)
+            let zoomFrame = superview.convert(zoom.frame, to: nil)
+            let height = window.contentView?.superview?.bounds.height ?? window.frame.height
+            centerY = height - closeFrame.midY
+            trailingX = zoomFrame.maxX
+        }
+        if !hadToolbar { window.toolbar = nil }
     }
 }
