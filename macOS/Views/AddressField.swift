@@ -32,12 +32,9 @@ struct AddressField: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
-        .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(isFocused.wrappedValue ? 0.10 : 0.055))
-        }
+        .glassChip(cornerRadius: 10, emphasis: isFocused.wrappedValue ? 1.4 : 1)
         .overlay {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.accentColor.opacity(isFocused.wrappedValue ? 0.6 : 0), lineWidth: 1)
         }
         .overlay(alignment: .bottom) {

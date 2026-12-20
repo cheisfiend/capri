@@ -6,7 +6,7 @@ enum PanelLayout {
     /// Gap between the floating panel and the window edges.
     static let inset: CGFloat = 8
     static let padding: CGFloat = 10
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius: CGFloat = 18
     static let headerHeight: CGFloat = 28
 }
 
@@ -34,15 +34,7 @@ struct SidePanel: View {
         }
         .padding(.horizontal, PanelLayout.padding)
         .padding(.bottom, PanelLayout.padding)
-        .background {
-            RoundedRectangle(cornerRadius: PanelLayout.cornerRadius, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: PanelLayout.cornerRadius, style: .continuous)
-                        .strokeBorder(.white.opacity(0.10), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(isFloating ? 0.22 : 0), radius: 24, x: 0, y: 10)
-        }
+        .panelGlass(cornerRadius: PanelLayout.cornerRadius, isFloating: isFloating)
     }
 
     // MARK: - Header
