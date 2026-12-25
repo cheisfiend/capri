@@ -25,14 +25,15 @@ public enum AddressResolver {
         // 2. Explicit scheme.
         if let schemeEnd = input.firstIndex(of: ":") {
             let scheme = input[..<schemeEnd].lowercased()
-            if knownSchemes.contains(scheme), let url = URL(string: input) {
+            if knownSchemes.contains(scheme), let url = URL(string: input),
+               isAddress(url, scheme: scheme, rest: input[input.index(after: schemeEnd)...]) {
                 return url
             }
         }
 
         // 3. Looks like a host.
         if !input.contains(" "), looksLikeHost(input) {
-            let scheme = isLocal(input) ? "http" : "https"
+            let scheme = isLocalHost(String(hostPart(of: input))) ? "http" : "https"
             if let url = URL(string: "\(scheme)://\(input)") {
                 return url
             }
@@ -45,7 +46,7 @@ public enum AddressResolver {
     /// Addresses on this Mac or the local network, which HTTPS-Only leaves on http.
     public static func isLocalAddress(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
-        return isLocal(host)
+        return isLocalHost(host)
     }
 
     public static func searchURL(for query: String) -> URL? {
@@ -64,6 +65,8 @@ public enum AddressResolver {
             return url.absoluteString
         }
         var display = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        if display.contains(":") { display = "[\(display)]" }
+        if let port = url.port { display += ":\(port)" }
         if url.path != "/" && !url.path.isEmpty {
             display += url.path
         }
@@ -72,37 +75,93 @@ public enum AddressResolver {
 
     // MARK: - Private
 
-    private static func hostPart(of input: String) -> Substring {
-        let end = input.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? input.endIndex
-        let hostAndPort = input[..<end]
-        if let colon = hostAndPort.lastIndex(of: ":") {
-            return hostAndPort[..<colon]
+    /// Whether text that starts with a known scheme is really an address, and not a search such
+    /// as "about: the author" or "data: a definition".
+    private static func isAddress(_ url: URL, scheme: String, rest: Substring) -> Bool {
+        switch scheme {
+        case "http", "https", "ftp":
+            return !(url.host ?? "").isEmpty
+        case "file":
+            return rest.hasPrefix("//")
+        case "data":
+            return rest.contains(",") && rest.first?.isWhitespace == false
+        default:
+            return !rest.isEmpty && !rest.contains(where: \.isWhitespace)
         }
-        return hostAndPort
+    }
+
+    /// The host and port, without a path, query or fragment.
+    private static func authority(of input: String) -> Substring {
+        input[..<(input.firstIndex(where: { "/?#".contains($0) }) ?? input.endIndex)]
+    }
+
+    private static func hostPart(of input: String) -> Substring {
+        let authority = authority(of: input)
+        // IPv6 addresses are written in brackets, since they contain colons themselves.
+        if authority.first == "[" {
+            return authority.firstIndex(of: "]").map { authority[...$0] } ?? authority
+        }
+        return authority.lastIndex(of: ":").map { authority[..<$0] } ?? authority
     }
 
     private static func looksLikeHost(_ input: String) -> Bool {
         let host = hostPart(of: input)
-        if host.isEmpty { return false }
+        let port = authority(of: input).dropFirst(host.count)
+        guard !host.isEmpty, port.isEmpty || (port.first == ":" && port.dropFirst().allSatisfy(\.isASCIIDigit)) else {
+            return false
+        }
+        if host.first == "[" { return ipv6Bytes(host.dropFirst().dropLast()) != nil }
         if host.lowercased() == "localhost" { return true }
+
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard labels.count >= 2, labels.allSatisfy({ !$0.isEmpty }) else { return false }
+        if labels.allSatisfy({ $0.allSatisfy(\.isASCIIDigit) }) { return ipv4Bytes(host) != nil }
+
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         for label in labels where label.unicodeScalars.contains(where: { !allowed.contains($0) }) {
             return false
         }
-        // The last label must be a TLD (letters) or the host must be an IPv4 address.
+        // The last label must be a top-level domain: letters, or an encoded international one.
         let last = labels.last!
-        let isIPv4 = labels.count == 4 && labels.allSatisfy { $0.allSatisfy(\.isNumber) }
-        return isIPv4 || (last.count >= 2 && last.allSatisfy(\.isLetter))
+        return last.count >= 2 && (last.allSatisfy(\.isLetter) || last.lowercased().hasPrefix("xn--"))
     }
 
-    private static func isLocal(_ input: String) -> Bool {
-        let host = hostPart(of: input).lowercased()
-        return host == "localhost"
-            || host.hasSuffix(".local")
-            || host.hasPrefix("127.")
-            || host.hasPrefix("192.168.")
-            || host.hasPrefix("10.")
+    /// Loopback, private and link-local addresses, `localhost` and Bonjour names. Numbers only
+    /// count as a whole IP address: `10.example.com` is a public site.
+    private static func isLocalHost(_ rawHost: String) -> Bool {
+        let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
+        if let ip = ipv4Bytes(host) { return isLocalIPv4(ip) }
+        guard let ip = ipv6Bytes(host) else { return false }
+        let isLoopback = ip.dropLast().allSatisfy { $0 == 0 } && ip[15] == 1
+        let isLinkLocal = ip[0] == 0xfe && ip[1] & 0xc0 == 0x80
+        let isPrivate = ip[0] & 0xfe == 0xfc
+        let isMappedIPv4 = ip[..<10].allSatisfy { $0 == 0 } && ip[10] == 0xff && ip[11] == 0xff
+        return isLoopback || isLinkLocal || isPrivate || (isMappedIPv4 && isLocalIPv4(Array(ip[12...])))
     }
+
+    private static func isLocalIPv4(_ ip: [UInt8]) -> Bool {
+        switch (ip[0], ip[1]) {
+        case (127, _), (10, _), (192, 168), (169, 254), (172, 16...31): true
+        default: ip == [0, 0, 0, 0]
+        }
+    }
+
+    private static func ipv4Bytes(_ host: some StringProtocol) -> [UInt8]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        let bytes = parts.compactMap { $0.allSatisfy(\.isASCIIDigit) ? UInt8($0) : nil }
+        return bytes.count == 4 ? bytes : nil
+    }
+
+    private static func ipv6Bytes(_ host: some StringProtocol) -> [UInt8]? {
+        // A zone such as "%en0" names the network interface and isn't part of the address.
+        let address = String(host.prefix { $0 != "%" })
+        var bytes = [UInt8](repeating: 0, count: 16)
+        return inet_pton(AF_INET6, address, &bytes) == 1 ? bytes : nil
+    }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool { isASCII && isNumber }
 }
