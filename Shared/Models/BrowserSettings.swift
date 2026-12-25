@@ -113,6 +113,8 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     // Privacy
     var blockTrackers = true
     var blockAds = true
+    /// Whether the block lists are refreshed from easylist.to every few days.
+    var updateBlockLists = true
     var globalPrivacyControl = true
     var clearHistoryOnQuit = false
     /// Sites where tracker and ad blocking is off, without `www.`.
@@ -150,6 +152,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         restoreSession = (try? c.decodeIfPresent(Bool.self, forKey: .restoreSession)) ?? d.restoreSession
         blockTrackers = (try? c.decodeIfPresent(Bool.self, forKey: .blockTrackers)) ?? d.blockTrackers
         blockAds = (try? c.decodeIfPresent(Bool.self, forKey: .blockAds)) ?? d.blockAds
+        updateBlockLists = (try? c.decodeIfPresent(Bool.self, forKey: .updateBlockLists)) ?? d.updateBlockLists
         globalPrivacyControl = (try? c.decodeIfPresent(Bool.self, forKey: .globalPrivacyControl)) ?? d.globalPrivacyControl
         clearHistoryOnQuit = (try? c.decodeIfPresent(Bool.self, forKey: .clearHistoryOnQuit)) ?? d.clearHistoryOnQuit
         blockerExceptions = (try? c.decodeIfPresent(Set<String>.self, forKey: .blockerExceptions)) ?? d.blockerExceptions
@@ -192,12 +195,21 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     }
 
     func blocksContent(on host: String) -> Bool {
-        (blockTrackers || blockAds) && !blockerExceptions.contains(Self.siteKey(host))
+        (blockTrackers || blockAds) && exceptions(covering: host).isEmpty
     }
 
     mutating func setBlocksContent(_ blocks: Bool, on host: String) {
+        if blocks {
+            blockerExceptions.subtract(exceptions(covering: host))
+        } else {
+            blockerExceptions.insert(Self.siteKey(host))
+        }
+    }
+
+    /// The site itself, and any it is a subdomain of.
+    private func exceptions(covering host: String) -> Set<String> {
         let key = Self.siteKey(host)
-        if blocks { blockerExceptions.remove(key) } else { blockerExceptions.insert(key) }
+        return blockerExceptions.filter { key == $0 || key.hasSuffix(".\($0)") }
     }
 
     func zoom(on host: String) -> Double {

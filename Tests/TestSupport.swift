@@ -13,11 +13,18 @@ class CapriTestCase: XCTestCase {
         return folder
     }()
 
+    /// Blocking without any lists, so tests don't compile the full ones or go online.
+    private static let blockers = ContentBlockers(
+        files: FilterListFiles(builtIn: sandbox, folder: sandbox, fetch: { _ in throw FilterListError.download }),
+        store: WKContentRuleListStore(url: sandbox)
+    )
+
     /// A fresh folder for one test.
     private(set) var folder: URL!
 
     override func setUp() async throws {
         StorageLocation.folder = Self.sandbox
+        ContentBlockers.shared = Self.blockers
         folder = Self.sandbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         SettingsStore.shared.values = BrowserSettings()

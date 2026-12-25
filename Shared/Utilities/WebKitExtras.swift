@@ -1,7 +1,7 @@
 import WebKit
 
 /// The few things Capri needs that WebKit offers no public API for: whether a page is playing
-/// sound, muting it, and opening Web Inspector from a menu.
+/// sound, muting it, opening Web Inspector from a menu, and how many requests were blocked.
 ///
 /// All of Capri's use of non-public WebKit methods is in this file. Each one is looked up when it
 /// is needed, so if a future system no longer has it, the feature goes away and nothing breaks.
@@ -59,6 +59,18 @@ extension WKWebView {
     #else
     func allowInspection(_ allowed: Bool) { isInspectable = allowed }
     #endif
+}
+
+extension BrowserTab {
+    /// WebKit calls this on the navigation delegate whenever a content rule list does something.
+    /// If it stops, pages simply show no count.
+    @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
+    func webView(_ webView: WKWebView, contentRuleList identifier: String, performed action: NSObject, for url: URL) {
+        guard action.responds(to: NSSelectorFromString("blockedLoad")),
+              action.value(forKey: "blockedLoad") as? Bool == true,
+              let kind = ContentBlockers.kind(ofList: identifier) else { return }
+        blocked.add(url, kind: kind)
+    }
 }
 
 private final class AudioObserver: NSObject {

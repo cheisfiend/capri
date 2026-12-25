@@ -209,7 +209,7 @@ private struct Favicon: View {
         } else if tab.isLoading {
             ProgressView().controlSize(.mini)
         } else {
-            Image(systemName: tab.url == nil ? "sparkle" : "globe")
+            Image(systemName: tab.displayURL == nil ? "sparkle" : "globe")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
         }

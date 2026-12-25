@@ -99,6 +99,8 @@ private struct PrivacySettings: View {
                        isOn: $store.values.globalPrivacyControl)
             }
 
+            BlockListsSection()
+
             if !store.values.blockerExceptions.isEmpty {
                 Section("Blocking is off for these websites") {
                     ForEach(store.values.blockerExceptions.sorted(), id: \.self) { host in
@@ -162,6 +164,40 @@ private struct PrivacySettings: View {
         Task {
             await work()
             working = false
+        }
+    }
+}
+
+/// Where the block lists come from, how old they are, and whether they are kept up to date.
+private struct BlockListsSection: View {
+    @ObservedObject private var store = SettingsStore.shared
+    @ObservedObject private var blockers = ContentBlockers.shared
+
+    var body: some View {
+        Section {
+            Toggle("Keep the block lists up to date", isOn: $store.values.updateBlockLists)
+            LabeledContent {
+                Button("Update Now") { Task { await blockers.update() } }
+                    .disabled(blockers.updateState == .updating)
+            } label: {
+                Text("EasyList and EasyPrivacy")
+                Text(status)
+            }
+        } header: {
+            Text("Block Lists")
+        } footer: {
+            Text("Capri looks for new lists at easylist.to every four days. The lists are made by [the EasyList authors](https://easylist.to/) and used under the GNU GPL v3.")
+        }
+        .disabled(!store.values.blockTrackers && !store.values.blockAds)
+    }
+
+    private var status: String {
+        switch blockers.updateState {
+        case .updating: return "Updating…"
+        case .failed: return "The update didn't work. The current lists are still in use."
+        case .idle:
+            guard let date = blockers.listDate else { return "In use" }
+            return "From \(date.formatted(date: .long, time: .omitted))"
         }
     }
 }
