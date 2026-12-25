@@ -43,19 +43,7 @@ struct SiteInfoPopover: View {
 
             Divider()
 
-            Toggle(isOn: Binding(
-                get: { settings.values.blocksContent(on: host) },
-                set: { settings.values.setBlocksContent($0, on: host) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Block trackers and ads")
-                    Text("Turn off if this site doesn't work properly. Reload to apply.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.switch)
-            .disabled(!settings.values.blockTrackers && !settings.values.blockAds)
+            BlockingSwitch(tab: tab, blocked: tab.blocked, host: host)
         }
         .padding(16)
         .frame(width: 320)
@@ -85,6 +73,44 @@ struct SiteInfoPopover: View {
     private func showCertificate() {
         guard let trust = tab.webView.serverTrust else { return }
         SFCertificatePanel.shared().runModal(for: trust, showGroup: true)
+    }
+}
+
+/// Turns blocking on and off for the site, and says what was blocked on the page.
+private struct BlockingSwitch: View {
+    let tab: BrowserTab
+    @ObservedObject var blocked: BlockedRequests
+    let host: String
+    @ObservedObject private var settings = SettingsStore.shared
+
+    private var isOffEverywhere: Bool { !settings.values.blockTrackers && !settings.values.blockAds }
+    private var isBlocking: Bool { settings.values.blocksContent(on: host) }
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { isBlocking },
+            set: {
+                settings.values.setBlocksContent($0, on: host)
+                tab.reload()
+            }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Block trackers and ads")
+                Text(status)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.switch)
+        .disabled(isOffEverywhere)
+    }
+
+    private var status: String {
+        if isOffEverywhere { return "Turned off in Privacy settings." }
+        if !isBlocking { return "Paused on this website." }
+        return "\(blocked.summary) Turn off if the website doesn't work properly."
     }
 }
 

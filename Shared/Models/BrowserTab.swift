@@ -101,6 +101,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Waited for before each page loads, so tracker and ad blocking is in place first.
     var whenReady: (@MainActor () async -> Void)?
 
+    /// The tracker and ad lists of the window. Which ones are in use depends on the page's site.
+    var ruleLists: [WKContentRuleList] = [] {
+        didSet { applyRuleLists(for: committedURL, SettingsStore.shared.values) }
+    }
+    private var attachedLists: [WKContentRuleList] = []
+    /// What was blocked on the page.
+    let blocked = BlockedRequests()
+
     /// Called when the page closes itself with `window.close()`.
     var onRequestClose: (@MainActor () -> Void)?
 
@@ -260,6 +268,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func apply(_ settings: BrowserSettings) {
         webView.allowInspection(settings.webInspectorEnabled)
         applyZoom(settings)
+        applyRuleLists(for: committedURL, settings)
+    }
+
+    /// Attaches the rule lists, or takes them off where the user turned blocking off for a site.
+    /// They only affect what loads from now on.
+    private func applyRuleLists(for url: URL?, _ settings: BrowserSettings) {
+        let blocks = url?.host.map(settings.blocksContent) ?? true
+        let lists = blocks ? ruleLists : []
+        guard !lists.elementsEqual(attachedLists, by: ===) else { return }
+        attachedLists = lists
+        let controller = webView.configuration.userContentController
+        controller.removeAllContentRuleLists()
+        lists.forEach(controller.add)
     }
 
     // MARK: - Zoom and sound
@@ -317,6 +338,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.stopLoading()
         stopCapture()
         webView.pauseAllMediaPlayback {}
+        // WebKit keeps the controller alive for as long as it has a message handler.
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
         if hasPostedNotifications { WebNotifications.shared.forget(self) }
     }
 
@@ -552,9 +575,11 @@ extension BrowserTab: WKNavigationDelegate {
             preferences.securityRestrictionMode = .maximizeCompatibility
         }
         #endif
+        let isNewPage = policy == .allow && navigationAction.targetFrame?.isMainFrame == true
         guard let whenReady else { return decisionHandler(policy, preferences) }
         Task {
             await whenReady()
+            if isNewPage { applyRuleLists(for: url, SettingsStore.shared.values) }
             decisionHandler(policy, preferences)
         }
     }
@@ -592,6 +617,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     private func begin(_ download: WKDownload) {
+        applyRuleLists(for: committedURL, SettingsStore.shared.values)
         downloads?.add(download)
         if isOpenedByPage && committedURL == nil { onRequestClose?() }
     }
@@ -624,12 +650,14 @@ extension BrowserTab: WKNavigationDelegate {
         let failingURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? url
         let upgrade = pendingUpgrade?.host == failingURL?.host ? pendingUpgrade : nil
         failedBeforeConnecting = beforeConnecting
+        if beforeConnecting { applyRuleLists(for: committedURL, SettingsStore.shared.values) }
         loadError = LoadError(error: error, url: failingURL, upgradedFrom: upgrade)
         pendingUpgrade = nil
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         committedURL = webView.url
+        blocked.reset()
         applyZoom(SettingsStore.shared.values)
         pendingUpgrade = nil
         currentVisit = nil

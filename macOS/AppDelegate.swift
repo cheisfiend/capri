@@ -6,11 +6,24 @@ import Combine
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables: Set<AnyCancellable> = []
 
+    /// Looks for new block lists a while after launch, then a few times a day. It only goes online
+    /// when the lists are a few days old and the setting allows it.
+    private func keepBlockListsFresh() {
+        Task {
+            try? await Task.sleep(for: .seconds(30))
+            while !Task.isCancelled {
+                await ContentBlockers.shared.updateIfDue(settings: SettingsStore.shared.values)
+                try? await Task.sleep(for: .seconds(6 * 3_600))
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set up early so a click on a website's notification reaches Capri even at launch.
         _ = WebNotifications.shared
 
         BrowsingData.clearAppNetworkData()
+        keepBlockListsFresh()
 
         SettingsStore.shared.$values
             .map(\.appearance)

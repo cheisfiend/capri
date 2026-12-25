@@ -16,7 +16,7 @@ It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so
 - **Made for every day:** suggestions as you type, pinned tabs, tab search, zoom remembered per site and one-click mute.
 - **Picks up where you left off:** windows and tabs come back when you open Capri again.
 - **History and bookmarks:** menus with site icons, a searchable History page, and a Bookmarks page with folders, subfolders and tags.
-- **Private by default:** tracker and ad blocking, Global Privacy Control, HTTPS-Only mode and private windows.
+- **Private by default:** tracker and ad blocking with EasyList and EasyPrivacy, Global Privacy Control, HTTPS-Only mode and private windows.
 - **Sites ask first:** websites can use the camera, microphone, location and notifications only after you allow them.
 
 ## Build and run
@@ -50,7 +50,7 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 
 - **Side panel:** move the pointer to the left edge of the window and the panel slides in. Move away from it and it slides back out. It also stays open while you type in the address field and while a tab is empty.
 - **Pin the panel:** click the sidebar button in the panel, or press **⌘\\**, to dock it so the page makes room for it. Do it again to go back to auto-hide.
-- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection and certificate, and turns blocking off for a site that doesn't work with it. As you type, matching open tabs, bookmarks and pages from your history appear under the field: choose one with the arrow keys or Tab and press Return. Nothing you type is sent anywhere until you do. Private windows suggest only their own tabs and your bookmarks.
+- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection, the certificate and how much was blocked on the page, and pauses blocking for a site that doesn't work with it. A crossed-out shield in the field marks such a site. As you type, matching open tabs, bookmarks and pages from your history appear under the field: choose one with the arrow keys or Tab and press Return. Nothing you type is sent anywhere until you do. Private windows suggest only their own tabs and your bookmarks.
 - **Tabs:** drag a tab to reorder it. Drop it on the pinned tabs at the top of the panel, or choose **Pin Tab** in its menu, to pin it as just its icon. Pinned tabs come back at every launch, and ⌘W leaves them open. ⇧⌘A searches the open tabs. A speaker shows which tab is playing sound; click it to mute the tab.
 - **Zoom:** ⌘+ and ⌘- change the size of a website, and Capri remembers it for the site. The address field shows the size when it isn't 100%; click it, or press ⌘0, to go back.
 - **Context menus:** open a link in a new tab or a private window, copy it, save an image to Downloads or somewhere else, or inspect an element.
@@ -66,7 +66,7 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 - **Private windows:** ⇧⌘N. The panel turns purple. Nothing is saved to history, and cookies and site data live only in memory until the window closes.
 - **Settings (⌘,):**
   - *General:* default browser; Light, Dark or Match System; reopen windows and tabs from last time; search engine; start page or homepage for new windows and tabs.
-  - *Privacy:* tracker and ad blocking, Global Privacy Control, clear history on quit, Manage Website Data, Remove All Website Data, and Erase All Browsing Data.
+  - *Privacy:* tracker and ad blocking, updating the block lists, Global Privacy Control, clear history on quit, Manage Website Data, Remove All Website Data, and Erase All Browsing Data.
   - *Websites:* Ask, Allow or Deny for camera, microphone, location and notifications, as a default and per site.
   - *Notifications:* allow websites to ask at all, and per-site answers.
   - *Security:* HTTPS-Only mode, fraudulent website warnings, pop-up blocking and Enhanced Security.
@@ -103,7 +103,7 @@ Two-finger swipes go back and forward, and pinch zooms.
 
 - **HTTPS-Only mode** (macOS 15.2 or later, on by default): http pages are tried over https first. If a site has no secure version, Capri explains the risk and lets you continue for that site in that tab only. Addresses on your own network are left alone. On older versions of macOS the setting is unavailable and http pages open as they are.
 - **Certificates:** a site whose certificate is expired, untrusted or for the wrong name is blocked with no way to continue. The lock popover shows who the certificate was issued to and by, when it expires, and the full certificate.
-- **Tracker and ad blocking** with WebKit content rule lists, so blocked requests never leave the Mac and pages can't undo it. Blocking can be turned off per site.
+- **Tracker and ad blocking** with WebKit content rule lists, so blocked requests never leave the Mac and pages can't undo it. Blocking can be paused per site, including its subdomains.
 - **Global Privacy Control:** tells sites not to sell or share your data with `navigator.globalPrivacyControl`, and with the `Sec-GPC` header on macOS 27 and later.
 - **Fraudulent website warnings** (Safe Browsing), and **pop-ups** only when you click.
 - **Enhanced Security** (macOS 26.4+, off by default): runs pages without the JavaScript JIT and with extra memory protection.
@@ -112,11 +112,18 @@ Two-finger swipes go back and forward, and pinch zooms.
 
 ### Block lists and licenses
 
-Capri's tracker and ad lists (`Shared/Models/ContentBlockers.swift`) are its own short, hand-written lists of well-known tracking and advertising domains, released with Capri's code. No third-party filter list is bundled. Capri is licensed under the GNU GPL v3, so EasyList and EasyPrivacy, which are available under GPLv3, could be added later; their license text and attribution would belong in this section. DuckDuckGo's Tracker Radar (CC BY-NC-SA 4.0) can't, because its non-commercial license isn't compatible with the GPL.
+Capri blocks with **[EasyList](https://easylist.to/)** (ads) and **EasyPrivacy** (trackers), by the EasyList authors (https://easylist.to/). They are dual licensed under the GNU GPL v3 or later and CC BY-SA 3.0 or later ([license](https://easylist.to/pages/licence.html)); Capri, itself under the GNU GPL v3, uses them under the GPL. Unmodified copies are in `Shared/Resources/BlockLists`.
+
+- **Converting:** `FilterListConverter` turns about 113,000 blocking filters and 25,000 hiding filters into WebKit's rules, split into lists of up to 50,000 (WebKit's limit is 150,000 a list). It takes a few seconds, once for each version of the lists. Until then a short list of Capri's own is used.
+- **What's left out:** fewer than 1% of the filters need something WebKit can't do, such as regular expressions with alternatives, redirects, or hiding by an element's text.
+- **Updating:** every four days Capri fetches new lists from easylist.to, without cookies or anything that identifies you. You can turn this off or update by hand in Privacy settings. If a download fails, isn't a filter list or doesn't compile, the current lists stay in use.
+- **Refreshing the built-in copies:** run `scripts/update-block-lists.sh`, then the tests.
+
+DuckDuckGo's Tracker Radar (CC BY-NC-SA 4.0) can't be used, because its non-commercial license isn't compatible with the GPL.
 
 ### Private WebKit methods
 
-WebKit has no public way to tell that a page is playing sound, to mute it, or to open Web Inspector from a menu, so Capri uses a few non-public methods for those three things. They are all in `Shared/Utilities/WebKitExtras.swift`, and a feature simply goes away if a future macOS no longer has its method. Apps with such calls aren't accepted in the Mac App Store, so a store version would have to leave these features out.
+WebKit has no public way to tell that a page is playing sound, to mute it, to open Web Inspector from a menu, or to learn what a content rule list blocked, so Capri uses a few non-public methods for those four things. They are all in `Shared/Utilities/WebKitExtras.swift`, and a feature simply goes away if a future macOS no longer has its method. Apps with such calls aren't accepted in the Mac App Store, so a store version would have to leave these features out.
 
 ### Known limits
 
@@ -125,7 +132,7 @@ WebKit has no public way to tell that a page is playing sound, to mute it, or to
 - The downloads list is kept until Capri quits; the files stay.
 - WKWebView has no public API for `window.print()` or for a page's "leave this page?" warning, so neither does anything. ⌘P prints any page.
 - Find in page can't show how many matches there are, because WebKit doesn't report it.
-- WebKit doesn't report how many requests were blocked, so Capri can't show a count.
+- The count of blocked requests doesn't include elements that were only hidden.
 
 ## Project layout
 
@@ -148,8 +155,12 @@ Shared/                 Platform-independent code, ready for a future iOS app
   Models/FindInPage     Searching the text of a page
   Models/BookmarkStore  The bookmark and folder tree, with tags
   Models/BrowserSettings  Every setting, and the shared SettingsStore
-  Models/ContentBlockers  Tracker and ad rule lists
+  Models/ContentBlockers  Compiling and updating the tracker and ad lists
+  Models/FilterListConverter  Turns EasyList's filters into WebKit's rules
+  Models/FilterListFiles  The built-in and downloaded lists
+  Models/BlockedRequests  What was blocked on a page
   Models/WebNotifications  The Notification page script and system notifications
+  Resources/BlockLists  EasyList and EasyPrivacy
   Persistence/JSONFileStore  Saves data as JSON in Application Support
   Utilities/AddressResolver  Turns typed text into a URL or a search
   Utilities/PageZoom      Zoom steps, and zoom in private windows
@@ -163,7 +174,8 @@ macOS/                  The macOS app
   Settings/                  The Settings window
   Resources/                 App icon (AppIcon.icon, and PNGs for Xcode 16) and accent color
 Tests/                  Unit tests for Shared/
-scripts/                package.sh makes the disk image; render-app-icon.swift redraws the icon PNGs
+scripts/                package.sh makes the disk image; render-app-icon.swift redraws the icon PNGs;
+                        update-block-lists.sh refreshes the built-in lists
 docs/                   How to release, and the release notes
 ```
 
@@ -171,4 +183,4 @@ The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. It
 
 ## Status
 
-Early development: version 0.4.
+Early development: version 0.5.

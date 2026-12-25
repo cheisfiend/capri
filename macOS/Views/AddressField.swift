@@ -15,6 +15,7 @@ struct AddressField: View {
     var onBookmark: () -> Void = {}
 
     @ObservedObject private var bookmarks = BookmarkStore.shared
+    @ObservedObject private var settings = SettingsStore.shared
 
     @State private var text = ""
 
@@ -71,6 +72,18 @@ struct AddressField: View {
                 .buttonStyle(.plain)
                 .help("Reset Zoom (⌘0)")
                 .transition(.opacity)
+            }
+
+            if isBlockingPaused {
+                Button { showingSiteInfo = true } label: {
+                    Image(systemName: "shield.slash")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Blocking is paused on this website")
             }
 
             if tab.isUsingCamera || tab.isUsingMicrophone {
@@ -149,6 +162,13 @@ struct AddressField: View {
         // Before the first page connects there is nothing to warn about yet.
         guard let scheme = tab.committedURL?.scheme else { return AnyShapeStyle(.secondary) }
         return scheme == "https" ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)
+    }
+
+    /// Whether the user turned blocking off for this site only.
+    private var isBlockingPaused: Bool {
+        guard showsSiteInfo, let host = tab.url?.host else { return false }
+        let values = settings.values
+        return (values.blockTrackers || values.blockAds) && !values.blocksContent(on: host)
     }
 
     private var showsSiteInfo: Bool {

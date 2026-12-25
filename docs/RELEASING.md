@@ -6,13 +6,14 @@ Apple Developer account. The **Release** workflow runs the same script on GitHub
 ## Making a release
 
 1. Set `MARKETING_VERSION` in the Capri target to the new version, and raise `CURRENT_PROJECT_VERSION`.
-2. Write `docs/release-notes/<version>.md`. It becomes the text of the GitHub Release.
-3. Merge to `main`, then tag that commit:
+2. Run `scripts/update-block-lists.sh` to refresh the built-in EasyList and EasyPrivacy, then run the tests.
+3. Write `docs/release-notes/<version>.md`. It becomes the text of the GitHub Release.
+4. Merge to `main`, then tag that commit:
    ```sh
    git tag v0.3.0
    git push origin v0.3.0
    ```
-4. The workflow packages Capri and drafts a release with the disk image. Check it, then publish it on GitHub.
+5. The workflow packages Capri and drafts a release with the disk image. Check it, then publish it on GitHub.
 
 To try the packaging without a tag, choose **Actions › Release › Run workflow**. The disk image is kept with the run.
 

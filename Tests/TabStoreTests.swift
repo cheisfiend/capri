@@ -62,7 +62,7 @@ final class TabStoreTests: CapriTestCase {
         weak var controller: WKUserContentController?
         do {
             let opened = TabStore(initialURL: url("a"), isPrivate: true)
-            (store, controller) = (opened, opened.configuration.userContentController)
+            (store, controller) = (opened, opened.tabs[0].webView.configuration.userContentController)
             opened.closeAll()
         }
         await wait("the window's objects to be freed") { store == nil && controller == nil }

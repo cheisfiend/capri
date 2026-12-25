@@ -23,7 +23,8 @@ final class TabStore: ObservableObject {
     /// A private window keeps no history and shares no cookies or storage with other windows.
     let isPrivate: Bool
 
-    /// Shared by every tab so they use the same cookies, cache and process pool.
+    /// Copied for every tab, so they use the same cookies, cache and process pool. Each tab gets a
+    /// content controller of its own, since blocking can be off for the site in one of them.
     let configuration: WKWebViewConfiguration
 
     var selectedTab: BrowserTab? {
@@ -41,13 +42,8 @@ final class TabStore: ObservableObject {
         closedTabs = isPrivate ? ClosedTabList() : .shared
         downloads = isPrivate ? DownloadManager() : .shared
         configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
-        configuration.userContentController.addScriptMessageHandler(
-            messageRouter, contentWorld: .page, name: WebNotifications.handlerName
-        )
-        installUserScripts(for: SettingsStore.shared.values)
-        configuration.userContentController.add(
-            clickedElementRouter, contentWorld: ClickedElement.world, name: ClickedElement.handlerName
-        )
+        applyShared(SettingsStore.shared.values)
+        updateRuleLists(for: SettingsStore.shared.values)
         messageRouter.store = self
         clickedElementRouter.store = self
         if let saved, !saved.tabs.isEmpty {
@@ -63,19 +59,41 @@ final class TabStore: ObservableObject {
             .sink { [weak self] values in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.installUserScripts(for: values)
-                    self.tabs.forEach { $0.apply(values) }
+                    self.applyShared(values)
+                    self.updateRuleLists(for: values)
+                    for tab in self.tabs {
+                        self.installUserScripts(for: values, in: tab.webView.configuration.userContentController)
+                        tab.apply(values)
+                    }
                 }
             }
+        ruleListObserver = ContentBlockers.shared.$revision.dropFirst().sink { [weak self] _ in
+            // The new value arrives before the change is made, so look once it has been.
+            Task { @MainActor in self?.updateRuleLists(for: SettingsStore.shared.values) }
+        }
     }
 
     private let messageRouter = TabMessageRouter()
     private let clickedElementRouter = ClickedElementRouter()
     private let privateZoom = PrivateZoom()
 
+    /// A tab's own content controller, with Capri's scripts and message handlers.
+    private func makeContentController() -> WKUserContentController {
+        let controller = WKUserContentController()
+        controller.addScriptMessageHandler(messageRouter, contentWorld: .page, name: WebNotifications.handlerName)
+        controller.add(clickedElementRouter, contentWorld: ClickedElement.world, name: ClickedElement.handlerName)
+        installUserScripts(for: SettingsStore.shared.values, in: controller)
+        return controller
+    }
+
+    private func makeTab(url: URL? = nil) -> BrowserTab {
+        let own = configuration.copy() as! WKWebViewConfiguration
+        own.userContentController = makeContentController()
+        return BrowserTab(configuration: own, url: url, isPrivate: isPrivate)
+    }
+
     /// Page scripts are rebuilt when settings change, so the next page load sees them.
-    private func installUserScripts(for settings: BrowserSettings) {
-        let controller = configuration.userContentController
+    private func installUserScripts(for settings: BrowserSettings, in controller: WKUserContentController) {
         controller.removeAllUserScripts()
         controller.addUserScript(WebNotifications.userScript(for: settings, isPrivate: isPrivate))
         controller.addUserScript(ClickedElement.script)
@@ -86,25 +104,31 @@ final class TabStore: ObservableObject {
                 injectionTime: .atDocumentStart, forMainFrameOnly: false
             ))
         }
+    }
 
+    /// Settings on the preferences, which every tab shares.
+    private func applyShared(_ settings: BrowserSettings) {
         configuration.preferences.isFraudulentWebsiteWarningEnabled = settings.fraudulentWebsiteWarnings
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = !settings.blockPopups
+    }
 
-        // Tracker and ad blocking: rule lists compile once and are cached on disk.
+    /// Hands the tabs the tracker and ad lists the settings call for.
+    private func updateRuleLists(for settings: BrowserSettings) {
         ruleListTask?.cancel()
         ruleListTask = Task { [weak self] in
             let lists = await ContentBlockers.shared.ruleLists(for: settings)
             guard !Task.isCancelled, let self else { return }
-            let controller = self.configuration.userContentController
-            controller.removeAllContentRuleLists()
-            lists.forEach(controller.add)
+            self.ruleLists = lists
+            self.tabs.forEach { $0.ruleLists = lists }
         }
     }
 
     /// Waits until the rule lists for the current settings are attached.
     private func rulesReady() async { await ruleListTask?.value }
 
+    private var ruleLists: [WKContentRuleList] = []
     private var ruleListTask: Task<Void, Never>?
+    private var ruleListObserver: AnyCancellable?
 
     func tab(for webView: WKWebView?) -> BrowserTab? {
         tabs.first { $0.webView === webView }
@@ -127,7 +151,7 @@ final class TabStore: ObservableObject {
     @discardableResult
     func newTab(url: URL? = nil, select: Bool = true) -> BrowserTab {
         let start = url ?? (select ? SettingsStore.shared.values.newPageURL : nil)
-        return insert(BrowserTab(configuration: configuration, url: start, isPrivate: isPrivate), select: select)
+        return insert(makeTab(url: start), select: select)
     }
 
     func select(_ tab: BrowserTab) {
@@ -172,9 +196,8 @@ final class TabStore: ObservableObject {
         tabs.forEach { $0.close() }
         if isPrivate { downloads.cancelAll() }
         settingsObserver = nil
+        ruleListObserver = nil
         ruleListTask?.cancel()
-        // WebKit keeps the controller alive for as long as it has a message handler.
-        configuration.userContentController.removeAllScriptMessageHandlers()
     }
 
     /// The tabs matching a search, best first, or every tab in order when it is empty.
@@ -264,7 +287,7 @@ final class TabStore: ObservableObject {
         // Pinned tabs come first, whatever the file says.
         let savedTabs = saved.tabs.filter(\.isPinned) + saved.tabs.filter { !$0.isPinned }
         let restored = savedTabs.map { savedTab in
-            let tab = BrowserTab(configuration: configuration, isPrivate: isPrivate)
+            let tab = makeTab()
             tab.restore(savedTab)
             connect(tab)
             return tab
@@ -294,12 +317,15 @@ final class TabStore: ObservableObject {
         tab.onSessionChange = { [weak self] in self?.onSessionChange?() }
         tab.onRequestNewTab = { [weak self] configuration, _ in
             guard let self else { return nil }
+            // WebKit's configuration comes with the opener's controller.
+            configuration.userContentController = self.makeContentController()
             let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
             child.isOpenedByPage = true
             self.insert(child, select: true)
             return child.webView
         }
         tab.whenReady = { [weak self] in await self?.rulesReady() }
+        tab.ruleLists = ruleLists
         tab.store = self
         tab.downloads = downloads
         if isPrivate {
