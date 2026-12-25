@@ -23,6 +23,13 @@ struct TabRow: View {
 
             Spacer(minLength: 0)
 
+            if !tab.dialogs.isEmpty && !isSelected {
+                Image(systemName: "exclamationmark.bubble.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tint)
+                    .help("This page is waiting for an answer")
+            }
+
             if isHovering {
                 Button(action: onClose) {
                     Image(systemName: "xmark")

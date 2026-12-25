@@ -29,6 +29,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isUsingCamera = false
     @Published private(set) var isUsingMicrophone = false
 
+    /// Dialogs the page opened; the first is on screen.
+    @Published private(set) var dialogs: [PageDialog] = []
+    private var hasShownDialog = false
+    private var stopsDialogs = false
+
     /// Why the last page failed to load, shown in place of the page until the next load.
     @Published private(set) var loadError: LoadError?
     /// The address of the page actually on screen. Unlike `url`, it doesn't change until a
@@ -116,6 +121,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     // MARK: - Navigation
 
     func load(_ url: URL) {
+        cancelDialogs()
         internalPage = nil
         loadError = nil
         pendingUpgrade = nil
@@ -145,6 +151,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func goBack() {
+        cancelDialogs()
         if internalPage != nil {
             internalPage = nil
         } else if loadError != nil {
@@ -155,11 +162,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func goForward() {
+        cancelDialogs()
         internalPage = nil
         webView.goForward()
     }
 
     func reload() {
+        cancelDialogs()
         if isLoading {
             pendingUpgrade = nil
             webView.stopLoading()
@@ -203,6 +212,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard !isClosed else { return }
         isClosed = true
         cancelPermissionRequests()
+        cancelDialogs()
         iconTask?.cancel()
         webView.stopLoading()
         stopCapture()
@@ -287,6 +297,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         default:
             return (nil, nil)
         }
+    }
+
+    // MARK: - Dialogs
+
+    private func show(_ kind: PageDialog.Kind, message: String, frame: WKFrameInfo,
+                      answer: @escaping (_ accepted: Bool, _ text: String) -> Void) {
+        guard !isClosed, !stopsDialogs else { return answer(false, "") }
+        dialogs.append(PageDialog(kind: kind, message: message, host: frame.securityOrigin.host,
+                                  isRepeated: hasShownDialog, handler: answer))
+        hasShownDialog = true
+    }
+
+    /// Answers the dialog on screen. With `stopMore`, the page's later dialogs are cancelled
+    /// without being shown, until another page loads.
+    func answer(_ dialog: PageDialog, accepted: Bool, text: String, stopMore: Bool) {
+        if stopMore { stopsDialogs = true }
+        dialogs.removeAll { $0.id == dialog.id }
+        dialog.answer(accepted, text: text)
+        if stopMore { cancelDialogs() }
+    }
+
+    private func cancelDialogs() {
+        let waiting = dialogs
+        dialogs.removeAll()
+        waiting.forEach { $0.answer(false) }
     }
 
     // MARK: - Private
@@ -489,6 +524,9 @@ extension BrowserTab: WKNavigationDelegate {
         pendingUpgrade = nil
         currentVisit = nil
         cancelPermissionRequests()
+        cancelDialogs()
+        hasShownDialog = false
+        stopsDialogs = false
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -538,6 +576,36 @@ extension BrowserTab: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         onRequestNewTab?(configuration, navigationAction)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor () -> Void
+    ) {
+        show(.alert, message: message, frame: frame) { _, _ in completionHandler() }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (Bool) -> Void
+    ) {
+        show(.confirm, message: message, frame: frame) { accepted, _ in completionHandler(accepted) }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (String?) -> Void
+    ) {
+        show(.prompt(defaultText: defaultText ?? ""), message: prompt, frame: frame) { accepted, text in
+            completionHandler(accepted ? text : nil)
+        }
     }
 
     #if os(macOS)

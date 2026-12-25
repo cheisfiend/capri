@@ -106,6 +106,15 @@ private struct PageView: View {
                     .transition(.opacity)
             }
 
+            if let dialog = tab.dialogs.first, tab.internalPage == nil {
+                PageDialogView(dialog: dialog) { accepted, text, stopMore in
+                    tab.answer(dialog, accepted: accepted, text: text, stopMore: stopMore)
+                    if tab.dialogs.isEmpty { state.focusWebView() }
+                }
+                .id(dialog.id)
+                .transition(.opacity)
+            }
+
             if let page = tab.internalPage {
                 internalView(for: page)
                     // Capri's own pages make room for the floating panel instead of hiding under it.
@@ -129,6 +138,7 @@ private struct PageView: View {
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
+        .animation(.easeOut(duration: 0.12), value: tab.dialogs.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .animation(.easeOut(duration: 0.15), value: tab.internalPage)
         .onChange(of: tab.isBlank, initial: true) { _, blank in
