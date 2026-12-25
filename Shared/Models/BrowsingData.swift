@@ -24,11 +24,12 @@ enum BrowsingData {
     }
 
     /// Removes history since the given date, or all of it when nil, along with the recently
-    /// closed tabs and site icons that would still show where the user has been.
+    /// closed tabs, finished downloads and site icons that would still show where the user has been.
     static func clearHistory(since date: Date?) {
         HistoryStore.shared.clear(since: date)
         ClosedTabList.shared.removeAll(since: date)
         if date == nil {
+            DownloadManager.shared.clearFinished()
             FaviconStore.shared.removeAll(exceptFor: BookmarkStore.shared.allBookmarks.compactMap(\.url))
         }
     }

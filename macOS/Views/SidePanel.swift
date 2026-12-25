@@ -32,6 +32,8 @@ struct SidePanel: View {
 
             tabList
 
+            DownloadsList(downloads: state.tabs.downloads)
+
             NewTabButton { state.newTab() }
         }
         .padding(.horizontal, PanelLayout.padding)

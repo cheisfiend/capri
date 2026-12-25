@@ -27,6 +27,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let running = DownloadManager.shared.runningCount
+        guard running > 0 else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = running == 1 ? "A download is still running." : "\(running) downloads are still running."
+        alert.informativeText = "If you quit now, unfinished downloads are cancelled."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Don't Quit")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         PendingSaves.flushAll()
         if SettingsStore.shared.values.clearHistoryOnQuit {

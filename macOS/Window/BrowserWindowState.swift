@@ -45,6 +45,29 @@ final class BrowserWindowState: ObservableObject {
             self?.externalLinks.open(url, from: host, isUserAction: isUserAction, in: self?.window)
         }
 
+        tabs.onChooseFiles = { [weak self] parameters, answer in
+            guard let window = self?.window else { return answer(nil) }
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.canChooseDirectories = parameters.allowsDirectories
+            panel.canChooseFiles = true
+            panel.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated { answer(response == .OK ? panel.urls : nil) }
+            }
+        }
+        // Slide the panel in for a moment when a download starts, so it doesn't go unnoticed.
+        tabs.downloads.$items
+            .map { $0.first?.id }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.window?.isKeyWindow == true, self.tabs.downloads.runningCount > 0
+                    else { return }
+                    self.panel.peek()
+                }
+            }
+            .store(in: &cancellables)
         tabs.onCloseLastTab = { [weak self] in self?.window?.close() }
 
         // Clicking a website's notification brings back the tab that sent it.

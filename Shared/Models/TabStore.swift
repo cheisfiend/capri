@@ -15,6 +15,9 @@ final class TabStore: ObservableObject {
     /// window is gone; a private window keeps its own, which disappears with it.
     let closedTabs: ClosedTabList
 
+    /// Files downloaded from this window's tabs, split the same way.
+    let downloads: DownloadManager
+
     /// A private window keeps no history and shares no cookies or storage with other windows.
     let isPrivate: Bool
 
@@ -34,6 +37,7 @@ final class TabStore: ObservableObject {
     init(initialURL: URL? = nil, isPrivate: Bool = false) {
         self.isPrivate = isPrivate
         closedTabs = isPrivate ? ClosedTabList() : .shared
+        downloads = isPrivate ? DownloadManager() : .shared
         configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
         configuration.userContentController.addScriptMessageHandler(
             messageRouter, contentWorld: .page, name: WebNotifications.handlerName
@@ -95,6 +99,11 @@ final class TabStore: ObservableObject {
     /// Opens links meant for other apps; the platform's interface decides how.
     var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
 
+    #if os(macOS)
+    /// Shows the file picker for a page's file input.
+    var onChooseFiles: (@MainActor (WKOpenPanelParameters, @escaping @MainActor ([URL]?) -> Void) -> Void)?
+    #endif
+
     /// Called when a page closes the only tab, so the window can close with it.
     var onCloseLastTab: (@MainActor () -> Void)?
 
@@ -147,6 +156,7 @@ final class TabStore: ObservableObject {
     func closeAll() {
         tabs.reversed().forEach(remember)
         tabs.forEach { $0.close() }
+        if isPrivate { downloads.cancelAll() }
         settingsObserver = nil
         ruleListTask?.cancel()
         // WebKit keeps the controller alive for as long as it has a message handler.
@@ -187,10 +197,18 @@ final class TabStore: ObservableObject {
         tab.onRequestNewTab = { [weak self] configuration, _ in
             guard let self else { return nil }
             let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
+            child.isOpenedByPage = true
             self.insert(child, select: true)
             return child.webView
         }
         tab.whenReady = { [weak self] in await self?.rulesReady() }
+        tab.downloads = downloads
+        #if os(macOS)
+        tab.onChooseFiles = { [weak self] parameters, answer in
+            guard let choose = self?.onChooseFiles else { return answer(nil) }
+            choose(parameters, answer)
+        }
+        #endif
         tab.onOpenExternalURL = { [weak self] in self?.onOpenExternalURL?($0, $1, $2) }
         tab.onRequestClose = { [weak self, weak tab] in
             guard let self, let tab else { return }

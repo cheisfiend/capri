@@ -17,6 +17,8 @@ final class SidePanelController: ObservableObject {
     static let hideMargin: CGFloat = 36
     /// Pause before hiding, so a brief overshoot does not dismiss the panel.
     static let hideDelay: TimeInterval = 0.4
+    /// How long the panel stays when it shows itself, such as when a download starts.
+    static let peekDuration: TimeInterval = 2.5
     /// The slide in and out.
     static let animation: Animation = .spring(response: 0.38, dampingFraction: 0.82)
 
@@ -70,6 +72,13 @@ final class SidePanelController: ObservableObject {
         setHoverRevealed(true)
     }
 
+    /// Shows the panel for a moment, unless the pointer goes to it.
+    func peek() {
+        guard !isVisible else { return }
+        reveal()
+        scheduleHide(after: Self.peekDuration)
+    }
+
     func togglePinned() {
         withAnimation(Self.animation) { isPinned.toggle() }
     }
@@ -88,10 +97,10 @@ final class SidePanelController: ObservableObject {
 
     // MARK: Private
 
-    private func scheduleHide() {
+    private func scheduleHide(after delay: TimeInterval? = nil) {
         guard isHoverRevealed, hideTask == nil else { return }
         hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.hideDelay))
+            try? await Task.sleep(for: .seconds(delay ?? Self.hideDelay))
             guard !Task.isCancelled, let self else { return }
             self.hideTask = nil
             self.setHoverRevealed(false)

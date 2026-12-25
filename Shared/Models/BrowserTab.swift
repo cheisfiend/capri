@@ -61,6 +61,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// asked, or nil when the user typed the address.
     var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
 
+    /// Takes over responses that are files to keep rather than pages to show.
+    weak var downloads: DownloadManager?
+    /// Whether a page opened this tab. It closes again if it only starts a download.
+    var isOpenedByPage = false
+
+    #if os(macOS)
+    /// Asked to show the file picker for a file input. Must answer once, with nil to cancel.
+    var onChooseFiles: (@MainActor (WKOpenPanelParameters, @escaping @MainActor ([URL]?) -> Void) -> Void)?
+    #endif
+
     /// Waited for before each page loads, so tracker and ad blocking is in place first.
     var whenReady: (@MainActor () async -> Void)?
 
@@ -383,6 +393,7 @@ extension BrowserTab: WKNavigationDelegate {
             return
         }
         preferences.allowsContentJavaScript = settings.javaScriptEnabled
+        let policy: WKNavigationActionPolicy = navigationAction.shouldPerformDownload && downloads != nil ? .download : .allow
 
         #if compiler(>=6.0.3)
         if #available(macOS 15.2, iOS 18.2, *) {
@@ -409,11 +420,36 @@ extension BrowserTab: WKNavigationDelegate {
             preferences.securityRestrictionMode = .maximizeCompatibility
         }
         #endif
-        guard let whenReady else { return decisionHandler(.allow, preferences) }
+        guard let whenReady else { return decisionHandler(policy, preferences) }
         Task {
             await whenReady()
-            decisionHandler(.allow, preferences)
+            decisionHandler(policy, preferences)
         }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+    ) {
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        let isAttachment = disposition.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment")
+        let isDownload = downloads != nil && (isAttachment || !navigationResponse.canShowMIMEType)
+        decisionHandler(isDownload ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        begin(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        begin(download)
+    }
+
+    private func begin(_ download: WKDownload) {
+        downloads?.add(download)
+        if isOpenedByPage && committedURL == nil { onRequestClose?() }
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -503,6 +539,18 @@ extension BrowserTab: WKUIDelegate {
     ) -> WKWebView? {
         onRequestNewTab?(configuration, navigationAction)
     }
+
+    #if os(macOS)
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor ([URL]?) -> Void
+    ) {
+        guard let onChooseFiles else { return completionHandler(nil) }
+        onChooseFiles(parameters, completionHandler)
+    }
+    #endif
 
     func webViewDidClose(_ webView: WKWebView) {
         onRequestClose?()
