@@ -11,6 +11,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let webView: WKWebView
     /// Private tabs keep no history and use a data store that is thrown away.
     let isPrivate: Bool
+    /// Find in page (⌘F).
+    let find: FindInPage
 
     @Published private(set) var title: String = ""
     @Published private(set) var url: URL?
@@ -89,6 +91,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A tab with no page loaded yet shows the start page.
     var isBlank: Bool { url == nil && !isLoading && internalPage == nil && loadError == nil }
 
+    /// Whether a web page is on screen, and not Capri's own page, an error or nothing.
+    var isShowingWebPage: Bool { committedURL != nil && internalPage == nil && loadError == nil }
+
     /// The title to show in the tab list.
     var displayTitle: String {
         if let internalPage { return internalPage.title }
@@ -101,6 +106,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     init(configuration: WKWebViewConfiguration, url: URL? = nil, isPrivate: Bool = false) {
         webView = WKWebView(frame: .zero, configuration: configuration)
         self.isPrivate = isPrivate
+        find = FindInPage(webView: webView)
         super.init()
 
         webView.allowsBackForwardNavigationGestures = true
@@ -523,6 +529,7 @@ extension BrowserTab: WKNavigationDelegate {
         committedURL = webView.url
         pendingUpgrade = nil
         currentVisit = nil
+        find.close()
         cancelPermissionRequests()
         cancelDialogs()
         hasShownDialog = false

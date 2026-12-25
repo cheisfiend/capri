@@ -70,6 +70,19 @@ final class BrowserWindowState: ObservableObject {
             .store(in: &cancellables)
         tabs.onCloseLastTab = { [weak self] in self?.window?.close() }
 
+        // Menu items such as Find and Reload depend on what the selected tab shows.
+        tabs.$selectedTabID
+            .map { [weak tabs] id -> AnyPublisher<Void, Never> in
+                guard let tab = tabs?.tabs.first(where: { $0.id == id }) else { return Empty().eraseToAnyPublisher() }
+                return Publishers.Merge4(
+                    tab.$url.removeDuplicates().map { _ in }, tab.$committedURL.removeDuplicates().map { _ in },
+                    tab.$internalPage.removeDuplicates().map { _ in }, tab.$loadError.removeDuplicates().map { _ in }
+                ).eraseToAnyPublisher()
+            }
+            .switchToLatest()
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         // Clicking a website's notification brings back the tab that sent it.
         NotificationCenter.default.publisher(for: WebNotifications.focusTabNotification)
             .sink { [weak self] note in
@@ -161,6 +174,28 @@ final class BrowserWindowState: ObservableObject {
     /// Opens a page in a new tab next to the current one.
     func openInNewTab(_ url: URL, select: Bool = true) {
         tabs.newTab(url: url, select: select)
+    }
+
+    /// Finding and printing need a web page on screen.
+    var isShowingWebPage: Bool { selectedTab?.isShowingWebPage == true }
+
+    func findInPage() {
+        if isShowingWebPage { selectedTab?.find.open() }
+    }
+
+    func findAgain(forward: Bool) {
+        guard isShowingWebPage, let find = selectedTab?.find else { return }
+        guard !find.query.isEmpty else { return find.open() }
+        Task { forward ? await find.next() : await find.previous() }
+    }
+
+    func printPage() {
+        guard isShowingWebPage, let window, let webView = selectedTab?.webView else { return }
+        let operation = webView.printOperation(with: .shared)
+        operation.jobTitle = selectedTab?.displayTitle
+        // WebKit's print view starts with no size, and prints nothing until it has one.
+        operation.view?.frame = webView.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
     func reload() { selectedTab?.reload() }

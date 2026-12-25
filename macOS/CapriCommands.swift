@@ -33,6 +33,26 @@ struct CapriCommands: Commands {
                 .disabled(window == nil)
         }
 
+        CommandGroup(replacing: .printItem) {
+            Button("Print…") { window?.printPage() }
+                .keyboardShortcut("p", modifiers: .command)
+                .disabled(window?.isShowingWebPage != true)
+        }
+
+        // Edit
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Menu("Find") {
+                Button("Find…") { window?.findInPage() }
+                    .keyboardShortcut("f", modifiers: .command)
+                Button("Find Next") { window?.findAgain(forward: true) }
+                    .keyboardShortcut("g", modifiers: .command)
+                Button("Find Previous") { window?.findAgain(forward: false) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+            }
+            .disabled(window?.isShowingWebPage != true)
+        }
+
         // View
         CommandGroup(before: .toolbar) {
             Button(window?.panel.isPinned == true ? "Unpin Side Panel" : "Pin Side Panel") {

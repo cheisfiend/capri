@@ -85,7 +85,14 @@ struct BrowserView: View {
 /// The selected tab's page, or the start page when the tab is blank.
 private struct PageView: View {
     @ObservedObject var tab: BrowserTab
+    @ObservedObject private var find: FindInPage
     let state: BrowserWindowState
+
+    init(tab: BrowserTab, state: BrowserWindowState) {
+        self.tab = tab
+        self.state = state
+        find = tab.find
+    }
 
     var body: some View {
         ZStack {
@@ -137,6 +144,17 @@ private struct PageView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if find.isActive && tab.isShowingWebPage {
+                FindBar(find: find) {
+                    find.close()
+                    state.focusWebView()
+                }
+                .padding(12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: find.isActive)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
         .animation(.easeOut(duration: 0.12), value: tab.dialogs.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
