@@ -368,22 +368,30 @@ final class SyncCoordinator {
     // MARK: - Remembering
 
     /// Saves the ledger a moment later, and always after the stores. If Capri stopped in between,
-    /// a ledger that knows more than the stores would take the difference for deletions.
+    /// a ledger that knows more than the stores would take the difference for deletions. One that
+    /// knows less only sends something again.
     private func persist() {
-        file.save(ledger, after: .seconds(60))
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { self?.flush() }
+            guard !Task.isCancelled, let self else { return }
+            self.flushStores()
+            self.file.save(self.ledger, after: .zero)
         }
     }
 
+    /// Saves right away, when the app is about to quit.
     func flush() {
+        saveTask?.cancel()
+        flushStores()
+        file.saveNow(ledger)
+    }
+
+    private func flushStores() {
         bookmarks.flush()
         history.flush()
         workspaces.flush()
         settings.flush()
-        file.flush()
     }
 }
 

@@ -56,6 +56,9 @@ final class CloudSync: ObservableObject {
         Task { await transport.syncNow() }
     }
 
+    /// Saves where sync was, when the app is about to quit.
+    func flush() { coordinator?.flush() }
+
     private func turnOn() {
         guard let container, transport == nil else { return }
         status = .syncing

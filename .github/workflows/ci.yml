@@ -12,6 +12,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ios:
+    name: iPhone and iPad
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Choose Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.app
+          xcodebuild -version
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Capri.xcodeproj -scheme "Capri iOS" -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/build" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
+
   test:
     name: Xcode ${{ matrix.xcode }}
     runs-on: ${{ matrix.runner }}

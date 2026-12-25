@@ -45,7 +45,16 @@ final class DownloadManager: NSObject, ObservableObject {
 
     private let folder: URL?
 
-    init(folder: URL? = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first) {
+    /// The Downloads folder on a Mac. On iOS, Capri's own folder in the Files app.
+    nonisolated static var defaultFolder: URL? {
+        #if os(macOS)
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        #else
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        #endif
+    }
+
+    init(folder: URL? = DownloadManager.defaultFolder) {
         self.folder = folder
     }
 

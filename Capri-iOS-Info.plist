@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Lifts App Transport Security for web pages only, as in the Mac app. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<!-- The iCloud container to sync with. Empty unless a build sets it; see docs/ICLOUD.md. -->
+	<key>CapriCloudContainer</key>
+	<string>$(CAPRI_ICLOUD_CONTAINER)</string>
+	<!-- YES in a build signed with Apple's web browser permission; see docs/PASSWORDS.md. -->
+	<key>CapriHasBrowserEntitlement</key>
+	<string>$(CAPRI_BROWSER_ENTITLEMENT)</string>
+	<!-- Changes from other devices arrive as silent notifications. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<!-- Shows downloads in the Files app. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- Lets iOS offer Capri as the default browser, once Apple has approved it. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>Web site address</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>http</string>
+				<string>https</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

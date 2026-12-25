@@ -35,6 +35,9 @@ Apple Developer Program and add these in **Settings â€º Secrets and variables â€
 With the first three the app is signed; with all of them it is notarized too. Never add any of these
 files to the repository.
 
+iCloud sync and passkeys need more than a certificate. See [Setting up iCloud sync](ICLOUD.md) and
+[Passwords and passkeys](PASSWORDS.md).
+
 To sign on your own Mac instead, with the certificate in your keychain:
 
 ```sh

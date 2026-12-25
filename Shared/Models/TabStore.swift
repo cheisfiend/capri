@@ -119,7 +119,10 @@ final class TabStore: ObservableObject {
     /// Page scripts are rebuilt when settings change, so the next page load sees them.
     private func installUserScripts(for settings: BrowserSettings, in controller: WKUserContentController) {
         controller.removeAllUserScripts()
+        #if os(macOS)
+        // iOS stops pages soon after they leave the screen, so there they couldn't keep the promise.
         controller.addUserScript(WebNotifications.userScript(for: settings, isPrivate: isPrivate))
+        #endif
         controller.addUserScript(ClickedElement.script)
         if !WebFeatures.globalPrivacyControlHeader, settings.globalPrivacyControl {
             // Older WebKit can't send the Sec-GPC header; at least tell scripts.
@@ -552,8 +555,13 @@ final class TabStore: ObservableObject {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
         configuration.preferences.isElementFullscreenEnabled = true
-        // Present as Safari so sites serve their full desktop experience.
+        // Present as Safari so sites serve what they would serve there.
+        #if os(macOS)
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        #else
+        configuration.applicationNameForUserAgent = "Version/26.0 Mobile/15E148 Safari/604.1"
+        configuration.allowsInlineMediaPlayback = true
+        #endif
         return configuration
     }
 }

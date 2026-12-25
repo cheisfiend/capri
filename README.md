@@ -2,7 +2,7 @@
 
 <img src="macOS/Resources/Assets.xcassets/AppIcon.appiconset/icon-256.png" width="128" alt="Capri's icon: two white sea rocks, one with an arch, in blue water">
 
-Capri is a macOS web browser focused on design and form.
+Capri is a macOS web browser focused on design and form, with an early version for iPhone and iPad.
 
 [![CI](https://github.com/cheisfiend/capri/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cheisfiend/capri/actions/workflows/ci.yml)
 
@@ -19,6 +19,7 @@ It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so
 - **Reader Mode:** articles on their own, with clean typography in light, sepia or dark.
 - **Picks up where you left off:** windows and tabs come back when you open Capri again.
 - **History and bookmarks:** menus with site icons, a searchable History page, and a Bookmarks page with folders, subfolders and tags.
+- **Your bookmarks move with you:** import and export the bookmark files that Safari, Chrome and Firefox use, and sync with iCloud if you want to.
 - **Private by default:** tracker and ad blocking with EasyList and EasyPrivacy, Global Privacy Control, HTTPS-Only mode and private windows.
 - **Sites ask first:** websites can use the camera, microphone, location and notifications only after you allow them.
 
@@ -45,6 +46,10 @@ xcodebuild -project Capri.xcodeproj -scheme Capri -destination 'platform=macOS' 
 
 To make a disk image to share, run `scripts/package.sh`. [Releasing Capri](docs/RELEASING.md) covers signing, notarization and GitHub Releases.
 
+The **Capri iOS** scheme builds the iPhone and iPad app, for iOS 17 or later. It runs in the simulator without an account; for a device, choose your team in the target's Signing settings.
+
+iCloud sync and passkeys need permissions from Apple, so they are off in a build you make this way. [Setting up iCloud sync](docs/ICLOUD.md) and [Passwords and passkeys](docs/PASSWORDS.md) say how to get them.
+
 Every push and pull request is built and tested with Xcode 16 and Xcode 27 (`.github/workflows/ci.yml`).
 
 Some features use APIs that are only in newer SDKs, and are left out when you build with an older Xcode: HTTPS-Only mode needs Xcode 16.2, Liquid Glass needs Xcode 26, and website location, the `Sec-GPC` header and Enhanced Security need Xcode 27.
@@ -69,14 +74,18 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 - **Reopening tabs:** windows and tabs from last time come back at launch, and each tab loads when you first select it. Private windows never come back. You can turn this off in General settings, and it is off while history is cleared on quit.
 - **Default browser:** choose **Make Capri the Default…** in General settings. Links from other apps then open in the front window, never in a private one.
 - **History:** the History menu lists the last six pages and a Recently Closed submenu. **Show All History** opens a page grouped by day, with search, removing single pages and clearing the last hour, today, today and yesterday, or everything.
-- **Bookmarks:** the Bookmarks menu shows every bookmark, with folders as submenus. The Bookmarks page has a folder sidebar and tags, and lets you add, edit, rename, tag, move (menu or drag onto a folder), reorder, sort and delete.
+- **Bookmarks:** the Bookmarks menu shows every bookmark, with folders as submenus. The Bookmarks page has a folder sidebar and tags, and lets you add, edit, rename, tag, move (menu or drag onto a folder), reorder, sort and delete. **Import Bookmarks…** reads a file exported from another browser into a folder of its own; **Export Bookmarks…** writes one that other browsers can read.
+- **Passwords:** Capri keeps no passwords. Click a sign-in field and choose **Edit › AutoFill › Passwords…** to fill one in from Apple Passwords.
+- **iCloud sync:** off until you turn it on in Settings, in a build that is set up for it. Bookmarks, history, workspaces and most settings then stay the same on your devices.
 - **Private windows:** ⇧⌘N. The panel turns purple. Nothing is saved to history, and cookies and site data live only in memory until the window closes.
 - **Settings (⌘,):**
   - *General:* default browser; Light, Dark or Match System; reopen windows and tabs from last time; search engine; start page or homepage for new windows and tabs.
   - *Privacy:* tracker and ad blocking, updating the block lists, Global Privacy Control, clear history on quit, Manage Website Data, Remove All Website Data, and Erase All Browsing Data.
+  - *Passwords:* open the Passwords app or AutoFill settings, and allow passkeys.
   - *Websites:* Ask, Allow or Deny for camera, microphone, location and notifications, as a default and per site.
   - *Notifications:* allow websites to ask at all, and per-site answers.
   - *Security:* HTTPS-Only mode, fraudulent website warnings, pop-up blocking and Enhanced Security.
+  - *iCloud:* sync, and how it is going.
   - *Advanced:* JavaScript and Web Inspector.
 
 | Shortcut | Action |
@@ -123,6 +132,8 @@ Two-finger swipes go back and forward, and pinch zooms.
 - **Permissions:** Capri's own prompt names the site that asks; answers can be remembered per site. Private windows always ask and remember nothing.
 - **Sandboxed** with the hardened runtime. Entitlements: outgoing network, user-selected files (to upload, and to save images where you choose), the Downloads folder, printing, camera, microphone and location. App Transport Security is relaxed for web content only (`NSAllowsArbitraryLoadsInWebContent`), so you can choose to open http sites; Capri's own requests stay https-only.
 
+- **iCloud sync** uses your own private iCloud database. What is in bookmarks, history, workspaces and settings goes in encrypted fields. Passwords, cookies, downloads, private windows and website permissions never sync.
+
 ### Block lists and licenses
 
 Capri blocks with **[EasyList](https://easylist.to/)** (ads) and **EasyPrivacy** (trackers), by the EasyList authors (https://easylist.to/). They are dual licensed under the GNU GPL v3 or later and CC BY-SA 3.0 or later ([license](https://easylist.to/pages/licence.html)); Capri, itself under the GNU GPL v3, uses them under the GPL. Unmodified copies are in `Shared/Resources/BlockLists`.
@@ -149,13 +160,18 @@ WebKit has no public way to tell that a page is playing sound, to mute it, to op
 - Find in page can't show how many matches there are, because WebKit doesn't report it.
 - The count of blocked requests doesn't include elements that were only hidden.
 
+- With iCloud sync, a workspace that is open in a window takes over changes from other devices once it is closed there. If two devices change the same bookmark, the later change wins.
+- On iPhone and iPad, websites can't send notifications, and split view, tags and per-site settings are only on the Mac for now.
+
 ## Project layout
 
 ```
-Capri.xcodeproj         Xcode project (the macOS app and its tests)
+Capri.xcodeproj         Xcode project (the Mac app, the iPhone and iPad app, and the tests)
 Capri.entitlements      App Sandbox: network, files, printing, camera, microphone, location
 Capri-Info.plist        Info.plist additions (web content security, web links from other apps, dragged tabs)
-Shared/                 Platform-independent code, ready for a future iOS app
+Capri-iOS-Info.plist    The same for iPhone and iPad
+Signing/                Entitlements for builds with iCloud
+Shared/                 Platform-independent code, used by both apps
   Models/BrowserTab     One tab: a WKWebView, its state, navigation and permission handling
   Models/TabStore       The ordered tabs of a window, the selection, closed tabs
   Models/WorkspaceStore  Named sets of tabs, shared by all windows
@@ -172,6 +188,7 @@ Shared/                 Platform-independent code, ready for a future iOS app
   Models/PageDialog     Alerts, confirmations and prompts from pages
   Models/FindInPage     Searching the text of a page
   Models/BookmarkStore  The bookmark and folder tree, with tags
+  Models/BookmarkHTML   Reading and writing other browsers' bookmark files
   Models/BrowserSettings  Every setting, and the shared SettingsStore
   Models/ContentBlockers  Compiling and updating the tracker and ad lists
   Models/FilterListConverter  Turns EasyList's filters into WebKit's rules
@@ -181,6 +198,12 @@ Shared/                 Platform-independent code, ready for a future iOS app
   Resources/BlockLists  EasyList and EasyPrivacy
   Resources/Reader      Reader Mode's script and style
   Persistence/JSONFileStore  Saves data as JSON in Application Support
+  Sync/SyncCoordinator  Finds what changed, and settles it when two devices changed the same thing
+  Sync/BookmarkRecord   The bookmark tree as separate records, and back
+  Sync/CloudTransport   Sends and fetches records with CloudKit's CKSyncEngine
+  Sync/CloudSync        Sync as Settings shows it
+  Utilities/AppCapabilities  Which permissions from Apple this build has
+  Utilities/Passkeys    Asking to use passkeys on websites
   Utilities/AddressResolver  Turns typed text into a URL or a search
   Utilities/PageZoom      Zoom steps, and zoom in private windows
   Utilities/WebKitExtras  Everything Capri does with non-public WebKit methods
@@ -192,14 +215,15 @@ macOS/                  The macOS app
   Views/Pages/               History, Bookmarks and error pages
   Settings/                  The Settings window
   Resources/                 App icon (AppIcon.icon, and PNGs for Xcode 16) and accent color
+iOS/                    The iPhone and iPad app, in SwiftUI
 Tests/                  Unit tests for Shared/
 scripts/                package.sh makes the disk image; render-app-icon.swift redraws the icon PNGs;
                         update-block-lists.sh refreshes the built-in lists
-docs/                   How to release, and the release notes
+docs/                   How to release, set up iCloud and passkeys, and the release notes
 ```
 
 The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. Its tuning values (edge width, hide margin, hide delay) are at the top of that file.
 
 ## Status
 
-Early development: version 0.6.
+Early development: version 0.7.

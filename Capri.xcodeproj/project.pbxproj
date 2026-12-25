@@ -11,6 +11,7 @@
 		40C8835A454DD08171440FA8 /* Capri.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Capri.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4CCF1A99864F9DE1316F98AE /* Capri.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Capri.entitlements; sourceTree = "<group>"; };
 		739B91CFC7207BD52DB5066C /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		105000000000000000000001 /* Capri.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Capri.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -27,6 +28,11 @@
 		A1CA5E570000000000000002 /* Tests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Tests;
+			sourceTree = "<group>";
+		};
+		105000000000000000000002 /* iOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = iOS;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -46,6 +52,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		105000000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -56,6 +69,7 @@
 				4CCF1A99864F9DE1316F98AE /* Capri.entitlements */,
 				D217F6B2063088A08AC4D9F8 /* Shared */,
 				D6B3D8DF9914E2F410AD171F /* macOS */,
+				105000000000000000000002 /* iOS */,
 				A1CA5E570000000000000002 /* Tests */,
 				E948071D065CC9CE9449B481 /* Products */,
 			);
@@ -65,6 +79,7 @@
 			isa = PBXGroup;
 			children = (
 				40C8835A454DD08171440FA8 /* Capri.app */,
+				105000000000000000000001 /* Capri.app */,
 				A1CA5E570000000000000001 /* CapriTests.xctest */,
 			);
 			name = Products;
@@ -119,6 +134,29 @@
 			productReference = A1CA5E570000000000000001 /* CapriTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		105000000000000000000006 /* Capri iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 105000000000000000000007 /* Build configuration list for PBXNativeTarget "Capri iOS" */;
+			buildPhases = (
+				105000000000000000000005 /* Sources */,
+				105000000000000000000003 /* Frameworks */,
+				105000000000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				105000000000000000000002 /* iOS */,
+				D217F6B2063088A08AC4D9F8 /* Shared */,
+			);
+			name = "Capri iOS";
+			packageProductDependencies = (
+			);
+			productName = "Capri iOS";
+			productReference = 105000000000000000000001 /* Capri.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -133,6 +171,9 @@
 						CreatedOnToolsVersion = 16.0;
 					};
 					A1CA5E570000000000000006 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					105000000000000000000006 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -153,6 +194,7 @@
 			targets = (
 				716286BBFE8EB9AD9C6C9DFF /* Capri */,
 				A1CA5E570000000000000006 /* CapriTests */,
+				105000000000000000000006 /* Capri iOS */,
 			);
 		};
 /* End PBXProject section */
@@ -172,6 +214,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		105000000000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -183,6 +232,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A1CA5E570000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		105000000000000000000005 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -366,6 +422,86 @@
 			};
 			name = Release;
 		};
+		105000000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CAPRI_BROWSER_ENTITLEMENT = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 7;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Capri-iOS-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Capri;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Websites you allow can use your camera, for things like video calls.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Websites you allow can use your location, for things like maps and local results.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Websites you allow can use your microphone, for things like calls and voice search.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves the images you choose from websites.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.7.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri;
+				PRODUCT_NAME = Capri;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		105000000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CAPRI_BROWSER_ENTITLEMENT = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 7;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Capri-iOS-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Capri;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Websites you allow can use your camera, for things like video calls.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Websites you allow can use your location, for things like maps and local results.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Websites you allow can use your microphone, for things like calls and voice search.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves the images you choose from websites.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.7.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri;
+				PRODUCT_NAME = Capri;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -392,6 +528,15 @@
 			buildConfigurations = (
 				A1CA5E570000000000000008 /* Debug */,
 				A1CA5E570000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		105000000000000000000007 /* Build configuration list for PBXNativeTarget "Capri iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				105000000000000000000008 /* Debug */,
+				105000000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -15,7 +15,7 @@ struct PasswordSettings: View {
                     Button("AutoFill Settings…") { ASSettingsHelper.openCredentialProviderAppSettings { _ in } }
                 }
             } footer: {
-                Text("Your passwords stay in Apple Passwords, or in another password app you turn on in AutoFill Settings. Capri doesn't keep any. To fill one in, click the field on the page and choose Edit › AutoFill › Passwords….")
+                Text("Your passwords stay in Apple Passwords, or in another password app you turn on in AutoFill Settings. Capri doesn't keep any. To fill one in, click the field on the page, open the Edit menu and choose AutoFill, then Passwords.")
             }
 
             Section {
