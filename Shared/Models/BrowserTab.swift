@@ -793,6 +793,28 @@ extension BrowserTab: WKUIDelegate {
         }
     }
 
+    #if os(iOS)
+    /// Adds opening in a tab to the menu of a link that is pressed for a while.
+    func webView(
+        _ webView: WKWebView,
+        contextMenuConfigurationForElement element: WKContextMenuElementInfo,
+        completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void
+    ) {
+        guard let url = element.linkURL, let scheme = url.scheme, WKWebView.handlesURLScheme(scheme), let store else {
+            return completionHandler(nil)
+        }
+        completionHandler(UIContextMenuConfiguration(actionProvider: { suggested in
+            let open = UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square")) { _ in
+                store.newTab(url: url)
+            }
+            let background = UIAction(title: "Open in Background", image: UIImage(systemName: "square.on.square")) { _ in
+                store.newTab(url: url, select: false)
+            }
+            return UIMenu(children: [open, background] + suggested)
+        }))
+    }
+    #endif
+
     #if os(macOS)
     func webView(
         _ webView: WKWebView,

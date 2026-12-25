@@ -9,16 +9,20 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             PrivacySettings()
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
+            PasswordSettings()
+                .tabItem { Label("Passwords", systemImage: "key") }
             WebsitesSettings()
                 .tabItem { Label("Websites", systemImage: "globe") }
             NotificationSettings()
                 .tabItem { Label("Notifications", systemImage: "bell.badge") }
             SecuritySettings()
                 .tabItem { Label("Security", systemImage: "lock.shield") }
+            SyncSettings()
+                .tabItem { Label("iCloud", systemImage: "icloud") }
             AdvancedSettings()
                 .tabItem { Label("Advanced", systemImage: "gearshape.2") }
         }
-        .frame(width: 620)
+        .frame(width: 660)
     }
 }
 

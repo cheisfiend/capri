@@ -14,6 +14,9 @@
 	</dict>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Capri saves the files you download here.</string>
+	<!-- The iCloud container to sync with. Empty unless a build sets it; see docs/ICLOUD.md. -->
+	<key>CapriCloudContainer</key>
+	<string>$(CAPRI_ICLOUD_CONTAINER)</string>
 	<!-- A tab dragged within Capri. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>

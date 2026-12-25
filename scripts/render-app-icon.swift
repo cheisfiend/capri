@@ -1,8 +1,8 @@
 #!/usr/bin/env swift
-// Draws the PNGs in AppIcon.appiconset from AppIcon.icon, the layered Liquid Glass icon.
+// Draws the PNGs in both apps' AppIcon.appiconset from AppIcon.icon, the layered Liquid Glass icon.
 //
-// Xcode 26 and later build the app icon from AppIcon.icon and ignore these PNGs. Xcode 16 can't
-// read it, and uses the PNGs instead. Run this after changing AppIcon.icon:
+// Xcode 26 and later build the Mac icon from AppIcon.icon and ignore its PNGs. Xcode 16 can't
+// read it, and uses the PNGs instead. The iPhone and iPad app always uses its PNG. Run this after changing AppIcon.icon:
 //
 //     swift scripts/render-app-icon.swift
 //
@@ -52,3 +52,30 @@ for pixels in [16, 32, 64, 128, 256, 512, 1024] {
     try png.write(to: iconset.appendingPathComponent("icon-\(pixels).png"))
 }
 print("Wrote \(iconset.path)")
+
+// iOS wants a full square and rounds the corners itself, so fill the see-through ones with the
+// color just inside the edge.
+let side = 1024
+let mobile = resources.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("iOS/Assets.xcassets/AppIcon.appiconset/icon-1024.png")
+_ = try run(ictool, [
+    resources.appendingPathComponent("AppIcon.icon").path, "--export-image", "--output-file", artwork.path,
+    "--platform", "iOS", "--rendition", "Default", "--width", "\(side)", "--height", "\(side)", "--scale", "1",
+])
+func canvas(_ alpha: CGImageAlphaInfo) -> CGContext {
+    CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: alpha.rawValue)!
+}
+let square = CGRect(x: 0, y: 0, width: side, height: side)
+let filled = canvas(.premultipliedLast), opaque = canvas(.noneSkipLast)
+filled.draw(NSImage(contentsOf: artwork)!.cgImage(forProposedRect: nil, context: nil, hints: nil)!, in: square)
+let pixels = filled.data!.bindMemory(to: UInt32.self, capacity: side * side)
+for y in 0..<side {
+    let row = pixels + y * side
+    let solid = (0..<side).filter { row[$0] >> 24 == 255 }
+    guard let first = solid.first, let last = solid.last else { continue }
+    for x in 0..<side where x < first || x > last { row[x] = row[x < first ? first + 24 : last - 24] }
+}
+opaque.draw(filled.makeImage()!, in: square)
+try NSBitmapImageRep(cgImage: opaque.makeImage()!).representation(using: .png, properties: [:])!.write(to: mobile)
+print("Wrote \(mobile.path)")

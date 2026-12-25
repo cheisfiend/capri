@@ -193,6 +193,13 @@ struct CapriCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(window == nil)
 
+            Divider()
+
+            Button("Import Bookmarks…") { window?.importBookmarks() }
+                .disabled(window == nil)
+            Button("Export Bookmarks…") { window?.exportBookmarks() }
+                .disabled(window == nil || (bookmarks.root.children ?? []).isEmpty)
+
             if !(bookmarks.root.children ?? []).isEmpty {
                 Divider()
                 BookmarkMenuItems(nodes: bookmarks.root.children ?? [], favicons: favicons) { url in

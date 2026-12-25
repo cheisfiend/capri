@@ -56,6 +56,10 @@ extension BrowserWindowState {
         add("Search Tabs…", "square.on.square", "⇧⌘A") { self.overlay = .tabs }
         add("Show All History", "clock", "⌘Y") { self.show(.history) }
         add("Show All Bookmarks", "book", "⌥⌘B") { self.show(.bookmarks) }
+        add("Import Bookmarks…", "square.and.arrow.down", "", "html safari chrome firefox file") { self.importBookmarks() }
+        add("Export Bookmarks…", "square.and.arrow.up", "", "html backup file save",
+            when: !(BookmarkStore.shared.root.children ?? []).isEmpty) { self.exportBookmarks() }
+        add("Open Passwords", "key", "", "autofill passkey login sign in") { PasswordSettings.openPasswords() }
         add("Clear Browsing Data…", "eraser", "", "erase delete history cookies cache") { self.confirmClearData() }
         add("Print…", "printer", "⌘P", when: showsPage) { self.printPage() }
         add("View Page Source", "chevron.left.forwardslash.chevron.right", "⌥⌘U", "html developer", when: showsPage) { self.viewSource() }
@@ -75,6 +79,7 @@ extension BrowserWindowState {
         let alert = NSAlert()
         alert.messageText = "Clear browsing data?"
         alert.informativeText = "Clearing history also forgets recently closed tabs and saved site icons. Clearing everything removes cookies and website storage too, which signs you out of websites. Bookmarks, workspaces and settings are kept. It can't be undone."
+            + (CloudSync.shared.isOn ? " With iCloud sync on, history is also cleared on your other devices." : "")
         for title in ["Clear History", "Clear Everything"] {
             let button = alert.addButton(withTitle: title)
             button.hasDestructiveAction = true

@@ -39,7 +39,7 @@ enum BookmarkSortOrder: String, CaseIterable, Identifiable, Sendable {
 
 /// The user's bookmarks: a tree of folders under one root, saved between launches.
 ///
-/// Platform independent, so a future iOS app can share it.
+/// Platform independent, so the Mac and iOS apps share it.
 @MainActor
 final class BookmarkStore: ObservableObject {
 
@@ -49,6 +49,8 @@ final class BookmarkStore: ObservableObject {
     @Published private(set) var root: BookmarkNode
 
     private let file: JSONFileStore<BookmarkNode>
+    /// Whether the saved file was there and could be read.
+    var wasLoaded: Bool { file.wasLoaded }
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "Bookmarks", folder: folder)
@@ -121,7 +123,22 @@ final class BookmarkStore: ObservableObject {
         return node.id
     }
 
+    /// Adds what a bookmark file held, in a folder of its own so nothing already there changes.
+    @discardableResult
+    func addImported(_ nodes: [BookmarkNode], folderTitle: String) -> BookmarkNode.ID {
+        let folder = BookmarkNode.folder(folderTitle, children: nodes)
+        insert(folder, into: root.id)
+        return folder.id
+    }
+
     // MARK: - Editing
+
+    /// Replaces everything, with what iCloud sync worked out.
+    func replaceAll(with children: [BookmarkNode]) {
+        guard children != root.children else { return }
+        root.children = children
+        persist()
+    }
 
     func rename(_ id: BookmarkNode.ID, to title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
