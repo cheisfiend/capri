@@ -26,8 +26,13 @@ final class WorkspaceStore: ObservableObject {
     @Published private(set) var workspaces: [Workspace]
 
     private let file: JSONFileStore<[Workspace]>
+    /// Whether the saved file was there and could be read.
+    var wasLoaded: Bool { file.wasLoaded }
     private var holders: [Workspace.ID: WeakTabStore] = [:]
     private struct WeakTabStore { weak var tabs: TabStore? }
+
+    /// Called when a window lets go of a workspace.
+    var onRelease: (@MainActor () -> Void)?
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "Workspaces", folder: folder)
@@ -65,6 +70,21 @@ final class WorkspaceStore: ObservableObject {
         file.save(workspaces)
     }
 
+    /// Adds or replaces workspaces that came from another device.
+    func merge(_ incoming: [Workspace]) {
+        for workspace in incoming {
+            if let index = workspaces.firstIndex(where: { $0.id == workspace.id }) {
+                workspaces[index] = workspace
+            } else {
+                workspaces.append(workspace)
+            }
+        }
+        if !incoming.isEmpty { file.save(workspaces) }
+    }
+
+    /// Writes a change that is still waiting to be saved.
+    func flush() { file.flush() }
+
     private func change(_ id: Workspace.ID, _ edit: (inout Workspace) -> Void) {
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
         var changed = workspaces[index]
@@ -87,5 +107,6 @@ final class WorkspaceStore: ObservableObject {
 
     func setHolder(_ tabs: TabStore?, of id: Workspace.ID) {
         holders[id] = tabs.map { WeakTabStore(tabs: $0) }
+        if tabs == nil { onRelease?() }
     }
 }

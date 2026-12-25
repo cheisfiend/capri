@@ -23,7 +23,7 @@ enum PendingSaves {
 
 /// Reads and writes one Codable value as a JSON file in Capri's Application Support folder.
 ///
-/// Platform independent, so the macOS app and a future iOS app can share their stores.
+/// Platform independent, so the Mac and iOS apps share their stores.
 /// Saves are coalesced: many changes in a row produce one write shortly after the last.
 /// Writes are atomic and happen in order on a background queue. A file that can't be read
 /// is kept aside under another name, so a later save never destroys it.
@@ -31,6 +31,8 @@ enum PendingSaves {
 final class JSONFileStore<Value: Codable & Sendable> {
 
     let fileURL: URL
+    /// Whether there was a saved value and it could be read.
+    private(set) var wasLoaded = false
     private var pendingValue: Value?
     private var pendingSave: Task<Void, Never>?
     private let queue: DispatchQueue
@@ -59,7 +61,9 @@ final class JSONFileStore<Value: Codable & Sendable> {
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(Value.self, from: data)
+            let value = try decoder.decode(Value.self, from: data)
+            wasLoaded = true
+            return value
         } catch {
             setAside(because: error)
             return nil

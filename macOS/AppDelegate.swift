@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         BrowsingData.clearAppNetworkData()
         keepBlockListsFresh()
+        CloudSync.shared.start()
+        // Tells iCloud where to send word of changes from other devices.
+        if CloudSync.shared.isAvailable { NSApp.registerForRemoteNotifications() }
 
         SettingsStore.shared.$values
             .map(\.appearance)
@@ -39,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
     }
+
+    func applicationDidBecomeActive(_ notification: Notification) { CloudSync.shared.refresh() }
 
     /// Links from other apps, when Capri is the default browser.
     func application(_ application: NSApplication, open urls: [URL]) {

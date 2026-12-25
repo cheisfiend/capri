@@ -24,6 +24,8 @@ final class HistoryStore: ObservableObject {
     /// Oldest visits are dropped past this many.
     static let limit = 20_000
     private let file: JSONFileStore<[HistoryEntry]>
+    /// Whether the saved file was there and could be read.
+    var wasLoaded: Bool { file.wasLoaded }
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "History", folder: folder)
@@ -94,6 +96,15 @@ final class HistoryStore: ObservableObject {
         }
         if date == nil { file.removeDamagedCopies() }
         file.saveNow(entries)
+    }
+
+    /// Adds, changes and removes visits that came from another device.
+    func merge(_ visits: [HistoryEntry], removing removed: Set<HistoryEntry.ID>) {
+        let replaced = removed.union(visits.map(\.id))
+        guard !replaced.isEmpty else { return }
+        entries.removeAll { replaced.contains($0.id) }
+        entries = Array((entries + visits).sorted { $0.visitedAt > $1.visitedAt }.prefix(Self.limit))
+        persist()
     }
 
     private func persist() { file.save(entries) }

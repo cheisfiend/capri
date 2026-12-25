@@ -138,6 +138,9 @@ struct BrowserSettings: Codable, Equatable, Sendable {
 
     var readerStyle = ReaderStyle()
 
+    /// Whether bookmarks, history, workspaces and settings sync through iCloud.
+    var syncEnabled = false
+
     // Advanced
     var javaScriptEnabled = true
     var webInspectorEnabled = false
@@ -167,6 +170,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         allowNotifications = (try? c.decodeIfPresent(Bool.self, forKey: .allowNotifications)) ?? d.allowNotifications
         siteZoom = (try? c.decodeIfPresent([String: Double].self, forKey: .siteZoom)) ?? d.siteZoom
         readerStyle = (try? c.decodeIfPresent(ReaderStyle.self, forKey: .readerStyle)) ?? d.readerStyle
+        syncEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .syncEnabled)) ?? d.syncEnabled
         javaScriptEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .javaScriptEnabled)) ?? d.javaScriptEnabled
         webInspectorEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .webInspectorEnabled)) ?? d.webInspectorEnabled
     }
@@ -252,6 +256,8 @@ final class SettingsStore: ObservableObject {
     }
 
     private let file: JSONFileStore<BrowserSettings>
+    /// Whether the saved file was there and could be read.
+    var wasLoaded: Bool { file.wasLoaded }
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "Settings", folder: folder)
