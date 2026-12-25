@@ -89,6 +89,9 @@ final class TabStore: ObservableObject {
         tabs.first { $0.webView === webView }
     }
 
+    /// Opens links meant for other apps; the platform's interface decides how.
+    var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
+
     // MARK: - Tabs
 
     /// Opens a new tab after the selected one.
@@ -171,6 +174,7 @@ final class TabStore: ObservableObject {
             self.insert(child, select: true)
             return child.webView
         }
+        tab.onOpenExternalURL = { [weak self] in self?.onOpenExternalURL?($0, $1, $2) }
         tab.onRequestClose = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.close(tab)

@@ -47,11 +47,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var hasOnlySecureContent = false
 
     /// The history entry for the page on screen, so a title that arrives late can be saved.
-    private var currentVisitID: HistoryEntry.ID?
+    private var currentVisit: (id: HistoryEntry.ID, url: URL)?
+    /// WebKit's entry for that page, which stays the same when the page only edits its address.
+    private weak var visitedItem: WKBackForwardListItem?
+    /// Whether the page on screen is the one from before the load that failed.
+    private var failedBeforeConnecting = false
 
     /// Asked to create a tab for a page that opens a new window (`target="_blank"`, `window.open`).
     /// Must return the new tab's web view, built from the given configuration.
     var onRequestNewTab: (@MainActor (WKWebViewConfiguration, WKNavigationAction) -> WKWebView?)?
+
+    /// Asked to open a link for another app, such as an email address. `host` is the site that
+    /// asked, or nil when the user typed the address.
+    var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
 
     /// Called when the page closes itself with `window.close()`.
     var onRequestClose: (@MainActor () -> Void)?
@@ -97,6 +105,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func load(_ url: URL) {
         internalPage = nil
         loadError = nil
+        pendingUpgrade = nil
         webView.load(URLRequest(url: url))
     }
 
@@ -116,12 +125,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         internalPage = page
     }
 
-    /// Back works while a Capri page shows over a web page, as well as through web history.
-    var canGoBackOverall: Bool { internalPage != nil ? url != nil : canGoBack }
+    /// Back works while a Capri page or an error shows over a web page, as well as through web history.
+    var canGoBackOverall: Bool {
+        if internalPage != nil { return url != nil }
+        return loadError != nil || canGoBack
+    }
 
     func goBack() {
         if internalPage != nil {
             internalPage = nil
+        } else if loadError != nil {
+            dismissError()
         } else {
             webView.goBack()
         }
@@ -134,6 +148,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func reload() {
         if isLoading {
+            pendingUpgrade = nil
             webView.stopLoading()
         } else if let failed = loadError?.url {
             load(failed)
@@ -151,7 +166,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Leaves an error page: back to the previous page, or an empty tab.
     func dismissError() {
         loadError = nil
-        if webView.canGoBack { webView.goBack() }
+        // A page that never connected didn't replace the previous one, which is still there.
+        if !failedBeforeConnecting, webView.canGoBack { webView.goBack() }
     }
 
     /// Applies the settings that live on the web view itself. Per-page settings
@@ -246,8 +262,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.title = webView.title ?? ""
-                    if let id = self.currentVisitID {
-                        HistoryStore.shared.updateTitle(self.title, for: id)
+                    if let visit = self.currentVisit, visit.url == webView.url {
+                        HistoryStore.shared.updateTitle(self.title, for: visit.id)
                     }
                 }
             },
@@ -256,6 +272,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     guard let self else { return }
                     if self.url?.host != webView.url?.host { self.forgetIcon() }
                     self.url = webView.url
+                    self.recordInPageNavigation()
                 }
             },
             webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] webView, _ in
@@ -335,6 +352,11 @@ extension BrowserTab: WKNavigationDelegate {
     ) {
         let settings = SettingsStore.shared.values
         let url = navigationAction.request.url
+        if let url, let scheme = url.scheme, !WKWebView.handlesURLScheme(scheme) {
+            decisionHandler(.cancel, preferences)
+            openExternally(url, for: navigationAction)
+            return
+        }
         preferences.allowsContentJavaScript = settings.javaScriptEnabled
 
         if #available(macOS 15.2, iOS 18.2, *) {
@@ -366,30 +388,37 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        show(error)
+        show(error, beforeConnecting: true)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        show(error)
+        show(error, beforeConnecting: false)
     }
 
-    private func show(_ error: Error) {
+    /// Hands a link WebKit can't open to the app it is for. A frame can only do this on a click.
+    private func openExternally(_ url: URL, for action: WKNavigationAction) {
+        let isClick = action.navigationType == .linkActivated
+        guard isClick || action.targetFrame?.isMainFrame != false else { return }
+        let host = action.sourceFrame.securityOrigin.host
+        onOpenExternalURL?(url, host.isEmpty ? nil : host, isClick)
+    }
+
+    private func show(_ error: Error, beforeConnecting: Bool) {
         let error = error as NSError
         // Stopped loads and downloads aren't failures worth a page.
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain" && (error.code == 102 || error.code == 204) { return }
         let failingURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? url
-        var loadError = LoadError(error: error, url: failingURL)
-        if let pendingUpgrade, pendingUpgrade.host == failingURL?.host {
-            loadError.offerInsecure(pendingUpgrade)
-        }
-        self.loadError = loadError
+        let upgrade = pendingUpgrade?.host == failingURL?.host ? pendingUpgrade : nil
+        failedBeforeConnecting = beforeConnecting
+        loadError = LoadError(error: error, url: failingURL, upgradedFrom: upgrade)
         pendingUpgrade = nil
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         committedURL = webView.url
         pendingUpgrade = nil
+        currentVisit = nil
         cancelPermissionRequests()
     }
 
@@ -400,10 +429,33 @@ extension BrowserTab: WKNavigationDelegate {
 
     private func recordVisit() {
         guard !isPrivate, let url, url.scheme == "http" || url.scheme == "https" else {
-            currentVisitID = nil
+            currentVisit = nil
             return
         }
-        currentVisitID = HistoryStore.shared.recordVisit(url: url, title: title)
+        currentVisit = (HistoryStore.shared.recordVisit(url: url, title: title), url)
+        visitedItem = webView.backForwardList.currentItem
+    }
+
+    /// Sites that change pages without loading (`history.pushState`) never finish a load, so
+    /// their visits are recorded when the address changes.
+    private func recordInPageNavigation() {
+        guard let visit = currentVisit, !webView.isLoading, let url = webView.url, url != visit.url else { return }
+        committedURL = url
+        let isSamePage = url.withoutFragment == visit.url.withoutFragment
+        if isSamePage || webView.backForwardList.currentItem === visitedItem {
+            // A jump within the page, or the page tidying up its own address.
+            currentVisit = (visit.id, url)
+            return
+        }
+        // The title still belongs to the previous page, and usually changes a moment later.
+        let id = HistoryStore.shared.recordVisit(url: url, title: "")
+        currentVisit = (id, url)
+        visitedItem = webView.backForwardList.currentItem
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.currentVisit?.id == id else { return }
+            HistoryStore.shared.updateTitle(self.title, for: id)
+        }
     }
 }
 
@@ -466,7 +518,20 @@ struct LoadError: Equatable {
     let isCertificateProblem: Bool
     let code: Int
 
-    mutating func offerInsecure(_ url: URL) {
+    /// An error for a page HTTPS-Only upgraded from `upgradedFrom`, if any. The http page is only
+    /// offered when the site is what failed, not when this device is offline.
+    init(error: NSError, url: URL?, upgradedFrom httpURL: URL?) {
+        self.init(error: error, url: url)
+        let unreachable: Set<Int> = [
+            NSURLErrorNotConnectedToInternet, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
+            NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed,
+        ]
+        if let httpURL, !(error.domain == NSURLErrorDomain && unreachable.contains(error.code)) {
+            offerInsecure(httpURL)
+        }
+    }
+
+    private mutating func offerInsecure(_ url: URL) {
         insecureURL = url
         let host = url.host ?? "This site"
         title = "This Site Doesn't Support a Secure Connection"
@@ -516,4 +581,8 @@ struct LoadError: Equatable {
             message = error.localizedDescription
         }
     }
+}
+
+private extension URL {
+    var withoutFragment: String { absoluteString.components(separatedBy: "#")[0] }
 }

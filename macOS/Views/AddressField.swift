@@ -117,11 +117,14 @@ struct AddressField: View {
 
     private var symbolStyle: AnyShapeStyle {
         if tab.loadError?.isCertificateProblem == true { return AnyShapeStyle(.red) }
-        return tab.committedURL?.scheme == "https" ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)
+        // Before the first page connects there is nothing to warn about yet.
+        guard let scheme = tab.committedURL?.scheme else { return AnyShapeStyle(.secondary) }
+        return scheme == "https" ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)
     }
 
     private var showsSiteInfo: Bool {
-        guard !isFocused.wrappedValue, tab.internalPage == nil, tab.loadError == nil, let url = tab.url else { return false }
+        guard !isFocused.wrappedValue, tab.internalPage == nil, tab.loadError == nil,
+              tab.committedURL != nil, let url = tab.url else { return false }
         return url.scheme == "http" || url.scheme == "https"
     }
 
@@ -130,6 +133,7 @@ struct AddressField: View {
         if let page = tab.internalPage { return page.symbolName }
         if tab.loadError?.isCertificateProblem == true { return "lock.slash.fill" }
         if tab.url == nil { return "magnifyingglass" }
+        if tab.committedURL == nil { return "globe" }
         if tab.committedURL?.scheme != "https" { return "exclamationmark.triangle.fill" }
         return tab.hasOnlySecureContent ? "lock.fill" : "lock.open.fill"
     }

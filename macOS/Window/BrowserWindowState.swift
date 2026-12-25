@@ -22,6 +22,7 @@ final class BrowserWindowState: ObservableObject {
     @Published var trafficLightsCenterY: CGFloat = 26
     @Published var trafficLightsTrailingX: CGFloat = 76
 
+    private let externalLinks = ExternalLinkOpener()
     private var cancellables: Set<AnyCancellable> = []
 
     var isPrivate: Bool { tabs.isPrivate }
@@ -39,6 +40,10 @@ final class BrowserWindowState: ObservableObject {
         tabs.closedTabs.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        tabs.onOpenExternalURL = { [weak self] url, host, isUserAction in
+            self?.externalLinks.open(url, from: host, isUserAction: isUserAction, in: self?.window)
+        }
 
         // Clicking a website's notification brings back the tab that sent it.
         NotificationCenter.default.publisher(for: WebNotifications.focusTabNotification)
