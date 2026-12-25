@@ -61,7 +61,7 @@ final class TabStore: ObservableObject {
         let controller = configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WebNotifications.userScript(for: settings, isPrivate: isPrivate))
-        if #unavailable(macOS 27.0, iOS 27.0), settings.globalPrivacyControl {
+        if !WebFeatures.globalPrivacyControlHeader, settings.globalPrivacyControl {
             // Older WebKit can't send the Sec-GPC header; at least tell scripts.
             controller.addUserScript(WKUserScript(
                 source: "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true });",
@@ -82,6 +82,9 @@ final class TabStore: ObservableObject {
             lists.forEach(controller.add)
         }
     }
+
+    /// Waits until the rule lists for the current settings are attached.
+    private func rulesReady() async { await ruleListTask?.value }
 
     private var ruleListTask: Task<Void, Never>?
 
@@ -187,6 +190,7 @@ final class TabStore: ObservableObject {
             self.insert(child, select: true)
             return child.webView
         }
+        tab.whenReady = { [weak self] in await self?.rulesReady() }
         tab.onOpenExternalURL = { [weak self] in self?.onOpenExternalURL?($0, $1, $2) }
         tab.onRequestClose = { [weak self, weak tab] in
             guard let self, let tab else { return }

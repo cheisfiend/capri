@@ -298,17 +298,13 @@ private struct NotificationSettings: View {
 private struct SecuritySettings: View {
     @ObservedObject private var store = SettingsStore.shared
 
-    private var enhancedAvailable: Bool {
-        if #available(macOS 26.4, *) { return true }
-        return false
-    }
-
     var body: some View {
         Form {
             Section {
-                Toggle("Use HTTPS-Only mode", isOn: $store.values.httpsOnly)
+                Toggle("Use HTTPS-Only mode", isOn: WebFeatures.httpsOnly ? $store.values.httpsOnly : .constant(false))
+                    .disabled(!WebFeatures.httpsOnly)
             } footer: {
-                Text("Capri opens every site over an encrypted connection, and warns you before opening one that only works without encryption.")
+                Text(!WebFeatures.httpsOnly ? "Requires macOS 15.2 or later." : "Capri opens every site over an encrypted connection, and warns you before opening one that only works without encryption.")
             }
 
             Section {
@@ -320,9 +316,9 @@ private struct SecuritySettings: View {
 
             Section {
                 Toggle("Enhanced security", isOn: $store.values.enhancedSecurity)
-                    .disabled(!enhancedAvailable)
+                    .disabled(!WebFeatures.enhancedSecurity)
             } footer: {
-                Text(enhancedAvailable
+                Text(WebFeatures.enhancedSecurity
                      ? "Turns off the JavaScript just-in-time compiler and adds memory protections, which blocks many attacks on the browser itself. Some sites may run slower."
                      : "Requires macOS 26.4 or later.")
             }

@@ -61,6 +61,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// asked, or nil when the user typed the address.
     var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
 
+    /// Waited for before each page loads, so tracker and ad blocking is in place first.
+    var whenReady: (@MainActor () async -> Void)?
+
     /// Called when the page closes itself with `window.close()`.
     var onRequestClose: (@MainActor () -> Void)?
 
@@ -381,6 +384,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         preferences.allowsContentJavaScript = settings.javaScriptEnabled
 
+        #if compiler(>=6.0.3)
         if #available(macOS 15.2, iOS 18.2, *) {
             // HTTPS-Only: upgrade http pages to https, and warn before falling back to http.
             // Pages asked for over https keep WebKit's strict handling, so a bad certificate
@@ -395,6 +399,8 @@ extension BrowserTab: WKNavigationDelegate {
                 preferences.preferredHTTPSNavigationPolicy = .keepAsRequested
             }
         }
+        #endif
+        #if compiler(>=6.4)
         if #available(macOS 27.0, iOS 27.0, *) {
             preferences.globalPrivacyControlEnabled = settings.globalPrivacyControl
         }
@@ -402,7 +408,12 @@ extension BrowserTab: WKNavigationDelegate {
             // No JavaScript JIT and stronger memory protection, in separate web processes.
             preferences.securityRestrictionMode = .maximizeCompatibility
         }
-        decisionHandler(.allow, preferences)
+        #endif
+        guard let whenReady else { return decisionHandler(.allow, preferences) }
+        Task {
+            await whenReady()
+            decisionHandler(.allow, preferences)
+        }
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -516,6 +527,7 @@ extension BrowserTab: WKUIDelegate {
         }
     }
 
+    #if compiler(>=6.4)
     @available(macOS 27.0, iOS 27.0, *)
     func webView(
         _ webView: WKWebView,
@@ -527,6 +539,7 @@ extension BrowserTab: WKUIDelegate {
             decisionHandler(allowed ? .grant : .deny)
         }
     }
+    #endif
 }
 
 /// A page that couldn't be loaded, and why, in words for the error page.
