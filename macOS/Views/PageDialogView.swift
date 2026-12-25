@@ -50,6 +50,8 @@ struct PageDialogView: View {
                     TextField("", text: $text)
                         .textFieldStyle(.roundedBorder)
                         .focused($isTextFocused)
+                        // The field takes Return for itself, so it never reaches the OK button.
+                        .onSubmit { answer(true, text, stopMore) }
                         .accessibilityLabel(dialog.message)
                 }
 
