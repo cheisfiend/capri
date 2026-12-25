@@ -8,10 +8,15 @@ struct CapriApp: App {
     init() {
         // Capri has its own tabs in the side panel, so turn off AppKit's window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
+        // Capri reopens its own windows (see SessionStore). Without this macOS would also bring
+        // some back empty, private ones included.
+        UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     }
 
+    static let windowID = "main"
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.windowID) {
             BrowserView()
         }
         .windowStyle(.hiddenTitleBar)

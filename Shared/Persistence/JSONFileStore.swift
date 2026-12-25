@@ -93,6 +93,12 @@ final class JSONFileStore<Value: Codable & Sendable> {
         }
     }
 
+    /// Removes the file, and any save still waiting.
+    func delete() {
+        _ = takePending()
+        queue.sync { [fileURL] in try? FileManager.default.removeItem(at: fileURL) }
+    }
+
     /// Copies kept of files that couldn't be read.
     var damagedCopies: [URL] {
         let prefix = fileURL.deletingPathExtension().lastPathComponent + ".damaged-"

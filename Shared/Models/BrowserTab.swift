@@ -14,8 +14,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Find in page (⌘F).
     let find: FindInPage
 
-    @Published private(set) var title: String = ""
-    @Published private(set) var url: URL?
+    @Published private(set) var title: String = "" { didSet { if title != oldValue { onSessionChange?() } } }
+    @Published private(set) var url: URL? { didSet { if url != oldValue { onSessionChange?() } } }
     /// The page's icon, for the tab list.
     @Published private(set) var iconData: Data?
     @Published private(set) var canGoBack = false
@@ -23,7 +23,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isLoading = false
     @Published private(set) var estimatedProgress: Double = 0
     /// A page Capri draws itself (History, Bookmarks) showing in place of the web view.
-    @Published private(set) var internalPage: InternalPage?
+    @Published private(set) var internalPage: InternalPage? { didSet { onSessionChange?() } }
 
     /// Sites asking for the camera, microphone, location or notifications; the first is on screen.
     @Published private(set) var permissionRequests: [PermissionRequest] = []
@@ -78,6 +78,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onChooseFiles: (@MainActor (WKOpenPanelParameters, @escaping @MainActor ([URL]?) -> Void) -> Void)?
     #endif
 
+    /// Called when the address, title or Capri page changes, so the session can be saved.
+    var onSessionChange: (@MainActor () -> Void)?
+
     /// Waited for before each page loads, so tracker and ad blocking is in place first.
     var whenReady: (@MainActor () async -> Void)?
 
@@ -124,10 +127,41 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    // MARK: - Restoring
+
+    /// The page a restored tab loads once it is selected.
+    private var sleepingURL: URL?
+
+    /// Shows a tab from the last session without loading it yet, so launching with many tabs is quick.
+    func restore(_ saved: SavedTab) {
+        internalPage = saved.page
+        guard let url = saved.url else { return }
+        sleepingURL = url
+        self.url = url
+        title = saved.title
+        iconData = FaviconStore.shared.iconData(for: url)
+    }
+
+    /// Loads a restored tab's page, the first time it is selected.
+    func wake() {
+        guard let url = sleepingURL else { return }
+        let page = internalPage
+        load(url)
+        internalPage = page
+    }
+
+    /// What to save for the next launch, or nil when there is nothing to come back to.
+    var savedTab: SavedTab? {
+        let url = displayURL.flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
+        guard url != nil || internalPage != nil else { return nil }
+        return SavedTab(url: url, title: title, page: internalPage)
+    }
+
     // MARK: - Navigation
 
     func load(_ url: URL) {
         cancelDialogs()
+        sleepingURL = nil
         internalPage = nil
         loadError = nil
         pendingUpgrade = nil

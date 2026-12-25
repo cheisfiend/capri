@@ -10,6 +10,7 @@ struct BrowserView: View {
         _state = StateObject(wrappedValue: BrowserWindowState(isPrivate: isPrivate))
     }
     @FocusState private var addressFocused: Bool
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let panel = state.panel
@@ -60,6 +61,8 @@ struct BrowserView: View {
         }
         .onAppear {
             if state.selectedTab?.isBlank == true { state.focusAddress() }
+            // Each window from the last session opens the next one, until all are back.
+            if !state.isPrivate, SessionStore.shared.hasWaitingWindows { openWindow(id: CapriApp.windowID) }
         }
     }
 

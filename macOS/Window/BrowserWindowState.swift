@@ -22,13 +22,19 @@ final class BrowserWindowState: ObservableObject {
     @Published var trafficLightsCenterY: CGFloat = 26
     @Published var trafficLightsTrailingX: CGFloat = 76
 
+    /// Where the window was last time, applied once it exists.
+    private var restoredFrame: String?
     private let externalLinks = ExternalLinkOpener()
     private var cancellables: Set<AnyCancellable> = []
 
     var isPrivate: Bool { tabs.isPrivate }
 
     init(initialURL: URL? = nil, isPrivate: Bool = false) {
-        tabs = TabStore(initialURL: initialURL, isPrivate: isPrivate)
+        // Private windows never take part in sessions.
+        let saved = isPrivate ? nil : SessionStore.shared.takeNextWindow()
+        restoredFrame = saved?.frame
+        tabs = TabStore(initialURL: initialURL, isPrivate: isPrivate, restoring: saved)
+        if !isPrivate { joinSession() }
 
         // Re-publish nested changes so views that observe the window state stay current.
         tabs.objectWillChange
@@ -97,6 +103,19 @@ final class BrowserWindowState: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Includes this window in the session saved for the next launch.
+    private func joinSession() {
+        SessionStore.shared.register(self) { [weak self] in
+            guard let self, var saved = self.tabs.savedWindow else { return nil }
+            if let window = self.window, !window.styleMask.contains(.fullScreen) { saved.frame = window.frameDescriptor }
+            return saved
+        }
+        tabs.onSessionChange = { SessionStore.shared.setNeedsSave() }
+        tabs.objectWillChange
+            .sink { MainActor.assumeIsolated { SessionStore.shared.setNeedsSave() } }
+            .store(in: &cancellables)
+    }
+
     var selectedTab: BrowserTab? { tabs.selectedTab }
 
     // MARK: - Commands
@@ -119,11 +138,14 @@ final class BrowserWindowState: ObservableObject {
     /// Takes over a window, and ends its tabs when it closes.
     func attach(to window: NSWindow) {
         self.window = window
+        if let restoredFrame { window.setFrame(from: restoredFrame) }
+        restoredFrame = nil
         // Compared here instead of passed as `object:`, which would keep the window alive.
         NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
             .sink { [weak self] note in
                 MainActor.assumeIsolated {
                     guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                    if !self.isPrivate { SessionStore.shared.unregister(self) }
                     self.tabs.closeAll()
                 }
             }

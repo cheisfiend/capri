@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        SessionStore.shared.saveNow()
         PendingSaves.flushAll()
         if SettingsStore.shared.values.clearHistoryOnQuit {
             BrowsingData.clearHistory(since: nil)

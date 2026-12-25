@@ -45,6 +45,15 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Toggle("Reopen windows and tabs from last time", isOn: $store.values.restoreSession)
+                    .disabled(store.values.clearHistoryOnQuit)
+            } footer: {
+                Text(store.values.clearHistoryOnQuit
+                     ? "Unavailable while “Clear history when Capri quits” is on in Privacy."
+                     : "Private windows are never reopened.")
+            }
+
+            Section {
                 Picker("New windows and tabs open with", selection: $store.values.newPage) {
                     ForEach(NewPageSetting.allCases) { Text($0.title).tag($0) }
                 }
@@ -53,7 +62,7 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 360)
+        .frame(height: 440)
     }
 }
 

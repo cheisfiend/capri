@@ -45,6 +45,7 @@ enum BrowsingData {
     private static func eraseRecords() {
         clearHistory(since: nil)
         FaviconStore.shared.removeAll()
+        SessionStore.shared.saveNow()
         clearAppNetworkData()
         iconGeneration += 1
     }

@@ -9,7 +9,9 @@ import WebKit
 final class TabStore: ObservableObject {
 
     @Published private(set) var tabs: [BrowserTab] = []
-    @Published private(set) var selectedTabID: BrowserTab.ID?
+    @Published private(set) var selectedTabID: BrowserTab.ID? {
+        didSet { if selectedTabID != oldValue { selectedTab?.wake() } }
+    }
 
     /// Recently closed tabs. Normal windows share one list, so a tab can be reopened after its
     /// window is gone; a private window keeps its own, which disappears with it.
@@ -34,7 +36,7 @@ final class TabStore: ObservableObject {
 
     private var settingsObserver: AnyCancellable?
 
-    init(initialURL: URL? = nil, isPrivate: Bool = false) {
+    init(initialURL: URL? = nil, isPrivate: Bool = false, restoring saved: SavedWindow? = nil) {
         self.isPrivate = isPrivate
         closedTabs = isPrivate ? ClosedTabList() : .shared
         downloads = isPrivate ? DownloadManager() : .shared
@@ -44,7 +46,12 @@ final class TabStore: ObservableObject {
         )
         installUserScripts(for: SettingsStore.shared.values)
         messageRouter.store = self
-        newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
+        if let saved, !saved.tabs.isEmpty {
+            restore(saved)
+            if let initialURL { newTab(url: initialURL) }
+        } else {
+            newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
+        }
 
         // Settings that live on each web view are applied to open tabs as they change.
         settingsObserver = SettingsStore.shared.$values
@@ -190,10 +197,47 @@ final class TabStore: ObservableObject {
         reopen(last)
     }
 
+    // MARK: - Session
+
+    /// Called when something a saved session records may have changed.
+    var onSessionChange: (@MainActor () -> Void)?
+
+    /// The window's tabs for the next launch, or nil when none are worth reopening.
+    var savedWindow: SavedWindow? {
+        let saved = tabs.compactMap { tab in tab.savedTab.map { (id: tab.id, tab: $0) } }
+        guard !saved.isEmpty else { return nil }
+        return SavedWindow(tabs: saved.map(\.tab), selectedIndex: saved.firstIndex { $0.id == selectedTabID } ?? 0)
+    }
+
+    private func restore(_ saved: SavedWindow) {
+        let restored = saved.tabs.map { savedTab in
+            let tab = BrowserTab(configuration: configuration, isPrivate: isPrivate)
+            tab.restore(savedTab)
+            connect(tab)
+            return tab
+        }
+        tabs = restored
+        selectedTabID = restored[min(max(saved.selectedIndex, 0), restored.count - 1)].id
+        // Property observers don't run during init.
+        selectedTab?.wake()
+    }
+
     // MARK: - Private
 
     @discardableResult
     private func insert(_ tab: BrowserTab, select: Bool) -> BrowserTab {
+        connect(tab)
+        tabs.insert(tab, at: insertionIndex(select: select))
+        if !select, let selectedTabID { lastBackgroundTab = (opener: selectedTabID, tab: tab.id) }
+        if select || selectedTabID == nil {
+            selectedTabID = tab.id
+        }
+        return tab
+    }
+
+    /// Routes what a tab asks for to the window.
+    private func connect(_ tab: BrowserTab) {
+        tab.onSessionChange = { [weak self] in self?.onSessionChange?() }
         tab.onRequestNewTab = { [weak self] configuration, _ in
             guard let self else { return nil }
             let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
@@ -214,13 +258,6 @@ final class TabStore: ObservableObject {
             guard let self, let tab else { return }
             if !self.close(tab) { self.onCloseLastTab?() }
         }
-
-        tabs.insert(tab, at: insertionIndex(select: select))
-        if !select, let selectedTabID { lastBackgroundTab = (opener: selectedTabID, tab: tab.id) }
-        if select || selectedTabID == nil {
-            selectedTabID = tab.id
-        }
-        return tab
     }
 
     /// New tabs go after the selected one. Tabs opened in the background line up behind each

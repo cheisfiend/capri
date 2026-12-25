@@ -107,6 +107,8 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     var searchEngine: SearchEngine = .duckDuckGo
     var newPage: NewPageSetting = .startPage
     var homepage: String = ""
+    /// Whether launching Capri brings back the windows and tabs from last time.
+    var restoreSession = true
 
     // Privacy
     var blockTrackers = true
@@ -142,6 +144,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         searchEngine = (try? c.decodeIfPresent(SearchEngine.self, forKey: .searchEngine)) ?? d.searchEngine
         newPage = (try? c.decodeIfPresent(NewPageSetting.self, forKey: .newPage)) ?? d.newPage
         homepage = (try? c.decodeIfPresent(String.self, forKey: .homepage)) ?? d.homepage
+        restoreSession = (try? c.decodeIfPresent(Bool.self, forKey: .restoreSession)) ?? d.restoreSession
         blockTrackers = (try? c.decodeIfPresent(Bool.self, forKey: .blockTrackers)) ?? d.blockTrackers
         blockAds = (try? c.decodeIfPresent(Bool.self, forKey: .blockAds)) ?? d.blockAds
         globalPrivacyControl = (try? c.decodeIfPresent(Bool.self, forKey: .globalPrivacyControl)) ?? d.globalPrivacyControl
