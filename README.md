@@ -1,6 +1,10 @@
 # Capri
 
+<img src="macOS/Resources/Assets.xcassets/AppIcon.appiconset/icon-256.png" width="128" alt="Capri's icon: two white sea rocks, one with an arch, in blue water">
+
 Capri is a macOS web browser focused on design and form.
+
+[![CI](https://github.com/cheisfiend/capri/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cheisfiend/capri/actions/workflows/ci.yml)
 
 It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so pages render with the same engine as Safari while the browser chrome stays minimal and fully native.
 
@@ -27,14 +31,17 @@ You need a Mac with **macOS 14 Sonoma or later** and **Xcode 16 or later** (the 
 2. In Xcode, pick the **Capri** scheme and **My Mac** as the run destination (top of the window).
 3. Press **⌘R** to build and run.
 
-No Apple developer account is needed to run it locally: the project signs with an ad-hoc "Sign to Run Locally" identity. To distribute it later, open the Capri target's **Signing & Capabilities** tab, switch to automatic signing and choose your team.
-
+No Apple developer account is needed to run it locally: the project signs with an ad-hoc "Sign to Run Locally" identity. 
 To build from the command line instead, or run the tests:
 
 ```sh
 xcodebuild -project Capri.xcodeproj -scheme Capri -configuration Debug build
 xcodebuild -project Capri.xcodeproj -scheme Capri -destination 'platform=macOS' test
 ```
+
+To make a disk image to share, run `scripts/package.sh`. [Releasing Capri](docs/RELEASING.md) covers signing, notarization and GitHub Releases.
+
+Every push and pull request is built and tested with Xcode 16 and Xcode 27 (`.github/workflows/ci.yml`).
 
 Some features use APIs that are only in newer SDKs, and are left out when you build with an older Xcode: HTTPS-Only mode needs Xcode 16.2, Liquid Glass needs Xcode 26, and website location, the `Sec-GPC` header and Enhanced Security need Xcode 27.
 
@@ -134,12 +141,14 @@ macOS/                  The macOS app
   Views/                     SwiftUI views: browser, side panel, tabs, address field, prompts
   Views/Pages/               History, Bookmarks and error pages
   Settings/                  The Settings window
-  Resources/                 Asset catalog (app icon, accent color)
+  Resources/                 App icon (AppIcon.icon, and PNGs for Xcode 16) and accent color
 Tests/                  Unit tests for Shared/
+scripts/                package.sh makes the disk image; render-app-icon.swift redraws the icon PNGs
+docs/                   How to release, and the release notes
 ```
 
 The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. Its tuning values (edge width, hide margin, hide delay) are at the top of that file.
 
 ## Status
 
-Early development: version 0.2.
+Early development: version 0.3.
