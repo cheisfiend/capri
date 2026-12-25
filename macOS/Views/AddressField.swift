@@ -4,7 +4,13 @@ import SwiftUI
 struct AddressField: View {
     @ObservedObject var tab: BrowserTab
     var isFocused: FocusState<Bool>.Binding
-    var onCommit: () -> Void
+    let suggester: AddressSuggester
+    /// Opens a suggestion, or the typed text when there is none.
+    var onOpen: (_ suggestion: AddressSuggestion?, _ text: String) -> Void
+    /// Called when the user stops editing without opening anything.
+    var onCancel: () -> Void
+    /// Called when the user starts editing, to gather what can be suggested.
+    var onBeginEditing: () -> Void
     /// Called by the star button to add or edit the page's bookmark.
     var onBookmark: () -> Void = {}
 
@@ -49,6 +55,23 @@ struct AddressField: View {
                 .focused(isFocused)
                 .onSubmit(commit)
                 .onExitCommand(perform: cancel)
+                .onKeyPress(.downArrow) { moveSelection(1) }
+                .onKeyPress(.upArrow) { moveSelection(-1) }
+                .onKeyPress(keys: [.tab]) { moveSelection($0.modifiers.contains(.shift) ? -1 : 1) }
+
+            if tab.zoom != 1 && !isFocused.wrappedValue && tab.canZoom {
+                Button { tab.resetZoom() } label: {
+                    Text(PageZoom.label(tab.zoom))
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .frame(height: 16)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help("Reset Zoom (⌘0)")
+                .transition(.opacity)
+            }
 
             if tab.isUsingCamera || tab.isUsingMicrophone {
                 Button {
@@ -105,7 +128,13 @@ struct AddressField: View {
         }
         .onChange(of: isFocused.wrappedValue) { _, focused in
             text = focused ? editingText : restingText
+            if focused { onBeginEditing() } else { suggester.end() }
         }
+        .onChange(of: text) { _, text in
+            // Only what the user types; the page's own address needs no suggestions.
+            if isFocused.wrappedValue { suggester.update(text == editingText ? "" : text) }
+        }
+        .animation(.easeOut(duration: 0.15), value: tab.zoom)
     }
 
     private var showsStar: Bool {
@@ -139,16 +168,19 @@ struct AddressField: View {
     }
 
     private func commit() {
-        let input = text
-        isFocused.wrappedValue = false
-        tab.load(userInput: input)
-        onCommit()
+        onOpen(suggester.selected, text)
+    }
+
+    private func moveSelection(_ offset: Int) -> KeyPress.Result {
+        guard suggester.isActive else { return .ignored }
+        suggester.moveSelection(by: offset)
+        return .handled
     }
 
     private func cancel() {
         text = restingText
         isFocused.wrappedValue = false
-        onCommit()
+        onCancel()
     }
 }
 

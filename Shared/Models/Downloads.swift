@@ -17,6 +17,9 @@ final class DownloadItem: ObservableObject, Identifiable {
     /// Where the file is, or will be.
     fileprivate(set) var fileURL: URL?
 
+    /// Asks the user where to save the file, given its name. Without it, the file goes to Downloads.
+    fileprivate var chooseDestination: ((String) async -> URL?)?
+
     fileprivate var download: WKDownload?
     fileprivate var observation: NSKeyValueObservation?
 
@@ -48,7 +51,8 @@ final class DownloadManager: NSObject, ObservableObject {
 
     var runningCount: Int { items.filter(\.isRunning).count }
 
-    func add(_ download: WKDownload) {
+    /// Follows a download. With `chooseDestination`, the user is asked where to save the file.
+    func add(_ download: WKDownload, chooseDestination: ((String) async -> URL?)? = nil) {
         download.delegate = self
         let name = download.originalRequest?.url?.lastPathComponent ?? ""
         let item = DownloadItem(fileName: Self.safeName(name), download: download)
@@ -56,6 +60,7 @@ final class DownloadManager: NSObject, ObservableObject {
             let value = progress.totalUnitCount > 0 ? progress.fractionCompleted : nil
             Task { @MainActor in item?.progress = value }
         }
+        item.chooseDestination = chooseDestination
         items.insert(item, at: 0)
     }
 
@@ -137,7 +142,24 @@ extension DownloadManager: WKDownloadDelegate {
         suggestedFilename: String,
         completionHandler: @escaping @MainActor (URL?) -> Void
     ) {
-        guard let item = item(for: download), let folder else { return completionHandler(nil) }
+        guard let item = item(for: download) else { return completionHandler(nil) }
+        if let choose = item.chooseDestination {
+            Task {
+                let url = await choose(Self.safeName(suggestedFilename))
+                guard item.isRunning, let url else {
+                    // Changing one's mind isn't worth a line in the list.
+                    remove(item)
+                    return completionHandler(nil)
+                }
+                // The save panel has already asked about replacing the file, and WebKit won't.
+                try? FileManager.default.removeItem(at: url)
+                item.fileURL = url
+                item.fileName = url.lastPathComponent
+                completionHandler(url)
+            }
+            return
+        }
+        guard let folder else { return completionHandler(nil) }
         Task {
             // The first time, macOS asks the user whether Capri may use the folder. Reading it here,
             // off the main thread, keeps the rest of Capri working until they answer.

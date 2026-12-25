@@ -13,6 +13,7 @@ It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so
 - **Native and lightweight:** a Swift app on top of the system WebKit, with no bundled browser engine.
 - **Floating side panel:** a side panel that floats over the page and shows or hides itself automatically based on where your mouse is.
 - **Design first:** the interface gets out of the way so the web page is the focus.
+- **Made for every day:** suggestions as you type, pinned tabs, tab search, zoom remembered per site and one-click mute.
 - **Picks up where you left off:** windows and tabs come back when you open Capri again.
 - **History and bookmarks:** menus with site icons, a searchable History page, and a Bookmarks page with folders, subfolders and tags.
 - **Private by default:** tracker and ad blocking, Global Privacy Control, HTTPS-Only mode and private windows.
@@ -49,7 +50,11 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 
 - **Side panel:** move the pointer to the left edge of the window and the panel slides in. Move away from it and it slides back out. It also stays open while you type in the address field and while a tab is empty.
 - **Pin the panel:** click the sidebar button in the panel, or press **⌘\\**, to dock it so the page makes room for it. Do it again to go back to auto-hide.
-- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection and certificate, and turns blocking off for a site that doesn't work with it.
+- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection and certificate, and turns blocking off for a site that doesn't work with it. As you type, matching open tabs, bookmarks and pages from your history appear under the field: choose one with the arrow keys or Tab and press Return. Nothing you type is sent anywhere until you do. Private windows suggest only their own tabs and your bookmarks.
+- **Tabs:** drag a tab to reorder it. Drop it on the pinned tabs at the top of the panel, or choose **Pin Tab** in its menu, to pin it as just its icon. Pinned tabs come back at every launch, and ⌘W leaves them open. ⇧⌘A searches the open tabs. A speaker shows which tab is playing sound; click it to mute the tab.
+- **Zoom:** ⌘+ and ⌘- change the size of a website, and Capri remembers it for the site. The address field shows the size when it isn't 100%; click it, or press ⌘0, to go back.
+- **Context menus:** open a link in a new tab or a private window, copy it, save an image to Downloads or somewhere else, or inspect an element.
+- **For developers:** ⌥⌘I opens Web Inspector and ⌥⌘U shows the page's source.
 - **Find in page:** ⌘F opens a small bar at the top of the page. Return or ⌘G goes to the next match, ⇧⌘G to the previous one, and Escape closes it.
 - **Downloads:** files are saved to your Downloads folder and listed at the bottom of the side panel, which slides in for a moment when one starts. From the list you can stop a download, open the file or show it in the Finder. Capri asks before quitting while something is downloading.
 - **Uploads:** a website's file button opens the standard macOS file picker.
@@ -78,10 +83,15 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 | ⌘, | Settings |
 | ⌘W | Close tab (closes the window on the last tab) |
 | ⌘L | Focus the address field |
+| ⇧⌘C | Copy the page's address |
+| ⇧⌘A | Search open tabs |
 | ⌘R | Reload |
+| ⌘+ / ⌘- / ⌘0 | Zoom in / out / actual size |
 | ⌘F | Find in page |
 | ⌘G / ⇧⌘G | Next / previous match |
 | ⌘P | Print |
+| ⌥⌘U | View page source |
+| ⌥⌘I | Show or hide Web Inspector |
 | ⌘[ / ⌘] | Back / forward |
 | ⇧⌘[ / ⇧⌘] | Previous / next tab |
 | ⌘1 to ⌘9 | Jump to a tab (⌘9 is the last one) |
@@ -98,11 +108,15 @@ Two-finger swipes go back and forward, and pinch zooms.
 - **Fraudulent website warnings** (Safe Browsing), and **pop-ups** only when you click.
 - **Enhanced Security** (macOS 26.4+, off by default): runs pages without the JavaScript JIT and with extra memory protection.
 - **Permissions:** Capri's own prompt names the site that asks; answers can be remembered per site. Private windows always ask and remember nothing.
-- **Sandboxed** with the hardened runtime. Entitlements: outgoing network, user-selected files (read only), the Downloads folder, printing, camera, microphone and location. App Transport Security is relaxed for web content only (`NSAllowsArbitraryLoadsInWebContent`), so you can choose to open http sites; Capri's own requests stay https-only.
+- **Sandboxed** with the hardened runtime. Entitlements: outgoing network, user-selected files (to upload, and to save images where you choose), the Downloads folder, printing, camera, microphone and location. App Transport Security is relaxed for web content only (`NSAllowsArbitraryLoadsInWebContent`), so you can choose to open http sites; Capri's own requests stay https-only.
 
 ### Block lists and licenses
 
 Capri's tracker and ad lists (`Shared/Models/ContentBlockers.swift`) are its own short, hand-written lists of well-known tracking and advertising domains, released with Capri's code. No third-party filter list is bundled. Capri is licensed under the GNU GPL v3, so EasyList and EasyPrivacy, which are available under GPLv3, could be added later; their license text and attribution would belong in this section. DuckDuckGo's Tracker Radar (CC BY-NC-SA 4.0) can't, because its non-commercial license isn't compatible with the GPL.
+
+### Private WebKit methods
+
+WebKit has no public way to tell that a page is playing sound, to mute it, or to open Web Inspector from a menu, so Capri uses a few non-public methods for those three things. They are all in `Shared/Utilities/WebKitExtras.swift`, and a feature simply goes away if a future macOS no longer has its method. Apps with such calls aren't accepted in the Mac App Store, so a store version would have to leave these features out.
 
 ### Known limits
 
@@ -118,13 +132,17 @@ Capri's tracker and ad lists (`Shared/Models/ContentBlockers.swift`) are its own
 ```
 Capri.xcodeproj         Xcode project (the macOS app and its tests)
 Capri.entitlements      App Sandbox: network, files, printing, camera, microphone, location
-Capri-Info.plist        Info.plist additions (web content security, web links from other apps)
+Capri-Info.plist        Info.plist additions (web content security, web links from other apps, dragged tabs)
 Shared/                 Platform-independent code, ready for a future iOS app
   Models/BrowserTab     One tab: a WKWebView, its state, navigation and permission handling
   Models/TabStore       The ordered tabs of a window, the selection, closed tabs
+  Models/AddressSuggestions  What the address field suggests, and in which order
+  Models/ClickedElement  What was under the pointer when a context menu opened
+  Models/PageSource     The source of a page, as the server sent it
   Models/SessionStore   The windows and tabs to reopen at launch
   Models/HistoryStore   Visited pages
   Models/FaviconStore   Site icons
+  Models/SiteIcon       Choosing the best of the icons a page offers
   Models/Downloads      Saving files, and the downloads list
   Models/PageDialog     Alerts, confirmations and prompts from pages
   Models/FindInPage     Searching the text of a page
@@ -134,10 +152,12 @@ Shared/                 Platform-independent code, ready for a future iOS app
   Models/WebNotifications  The Notification page script and system notifications
   Persistence/JSONFileStore  Saves data as JSON in Application Support
   Utilities/AddressResolver  Turns typed text into a URL or a search
+  Utilities/PageZoom      Zoom steps, and zoom in private windows
+  Utilities/WebKitExtras  Everything Capri does with non-public WebKit methods
   Utilities/WebFeatures   Which WebKit features this Mac and SDK offer
 macOS/                  The macOS app
   CapriApp, CapriCommands    App entry point, menus and shortcuts
-  Window/                    Panel show/hide logic, pointer tracking, window chrome, links from other apps
+  Window/                    Panel show/hide logic, pointer tracking, window chrome, context menus, page source
   Views/                     SwiftUI views: browser, side panel, tabs, address field, prompts
   Views/Pages/               History, Bookmarks and error pages
   Settings/                  The Settings window
@@ -151,4 +171,4 @@ The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. It
 
 ## Status
 
-Early development: version 0.3.
+Early development: version 0.4.

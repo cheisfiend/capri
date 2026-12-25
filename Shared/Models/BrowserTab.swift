@@ -31,6 +31,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isUsingCamera = false
     @Published private(set) var isUsingMicrophone = false
 
+    /// Whether the tab stays at the top of the side panel. Set by its `TabStore`.
+    @Published var isPinned = false { didSet { if isPinned != oldValue { onSessionChange?() } } }
+    /// Whether the page is playing sound, even while it is muted.
+    @Published private(set) var isPlayingAudio = false
+    @Published private(set) var isMuted = false
+    /// The page's zoom, 1 being its normal size.
+    @Published private(set) var zoom = 1.0
+    /// Where a private window keeps its zoom levels, instead of in the settings.
+    var privateZoom: PrivateZoom?
+    /// Called when zoom changes in a private window, so its other tabs of the site follow.
+    var onPrivateZoomChange: (@MainActor () -> Void)?
+    /// What the open context menu is for.
+    var clickedElement = ClickedElement()
+
     /// Dialogs the page opened; the first is on screen.
     @Published private(set) var dialogs: [PageDialog] = []
     private var hasShownDialog = false
@@ -68,6 +82,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// asked, or nil when the user typed the address.
     var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
 
+    /// The window's tabs, which this one belongs to.
+    weak var store: TabStore?
+
     /// Takes over responses that are files to keep rather than pages to show.
     weak var downloads: DownloadManager?
     /// Whether a page opened this tab. It closes again if it only starts a download.
@@ -88,7 +105,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onRequestClose: (@MainActor () -> Void)?
 
     private var observations: [NSKeyValueObservation] = []
-    private var iconURL: URL?
+    private var audioObserver: AnyObject?
+    private var iconURLs: [URL] = []
     private var iconTask: Task<Void, Never>?
 
     /// A tab with no page loaded yet shows the start page.
@@ -106,8 +124,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return "New Tab"
     }
 
+    /// Makes each tab's web view. The macOS app sets its own, which has Capri's context menu.
+    static var makeWebView: (WKWebViewConfiguration) -> WKWebView = { WKWebView(frame: .zero, configuration: $0) }
+
     init(configuration: WKWebViewConfiguration, url: URL? = nil, isPrivate: Bool = false) {
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = Self.makeWebView(configuration)
         self.isPrivate = isPrivate
         find = FindInPage(webView: webView)
         super.init()
@@ -121,6 +142,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         apply(SettingsStore.shared.values)
 
         observeWebView()
+        audioObserver = webView.observeAudio { [weak self] in self?.isPlayingAudio = $0 }
 
         if let url {
             load(url)
@@ -135,6 +157,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Shows a tab from the last session without loading it yet, so launching with many tabs is quick.
     func restore(_ saved: SavedTab) {
         internalPage = saved.page
+        isPinned = saved.isPinned
         guard let url = saved.url else { return }
         sleepingURL = url
         self.url = url
@@ -154,7 +177,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var savedTab: SavedTab? {
         let url = displayURL.flatMap { $0.scheme == "http" || $0.scheme == "https" ? $0 : nil }
         guard url != nil || internalPage != nil else { return nil }
-        return SavedTab(url: url, title: title, page: internalPage)
+        return SavedTab(url: url, title: title, page: internalPage, isPinned: isPinned)
     }
 
     // MARK: - Navigation
@@ -235,11 +258,47 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Applies the settings that live on the web view itself. Per-page settings
     /// (JavaScript, HTTPS, privacy signals) are applied to each navigation instead.
     func apply(_ settings: BrowserSettings) {
-        #if DEBUG
-        webView.isInspectable = true
-        #else
-        webView.isInspectable = settings.webInspectorEnabled
-        #endif
+        webView.allowInspection(settings.webInspectorEnabled)
+        applyZoom(settings)
+    }
+
+    // MARK: - Zoom and sound
+
+    /// The site whose zoom applies: the page on screen, by host.
+    private var zoomHost: String? {
+        committedURL?.host.flatMap { $0.isEmpty ? nil : BrowserSettings.siteKey($0) }
+    }
+
+    /// Whether the page can be zoomed. Only sites have a zoom, which is remembered for them.
+    var canZoom: Bool { isShowingWebPage && zoomHost != nil }
+
+    func zoomIn() { setZoom(PageZoom.level(above: zoom)) }
+    func zoomOut() { setZoom(PageZoom.level(below: zoom)) }
+    func resetZoom() { setZoom(1) }
+
+    private func setZoom(_ level: Double) {
+        guard canZoom, let host = zoomHost else { return }
+        if let privateZoom {
+            privateZoom.levels[host] = level
+            onPrivateZoomChange?()
+        } else {
+            // Every open tab of the site follows when the settings change.
+            SettingsStore.shared.values.setZoom(level, on: host)
+        }
+        applyZoom(SettingsStore.shared.values)
+    }
+
+    func applyZoom(_ settings: BrowserSettings) {
+        let level = zoomHost.map { privateZoom?.levels[$0] ?? settings.zoom(on: $0) } ?? 1
+        if webView.pageZoom != level { webView.pageZoom = level }
+        if zoom != level { zoom = level }
+    }
+
+    var canMute: Bool { webView.supportsMuting }
+
+    func toggleMuted() {
+        isMuted.toggle()
+        webView.setSoundMuted(isMuted)
     }
 
     // MARK: - Closing
@@ -254,6 +313,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         cancelPermissionRequests()
         cancelDialogs()
         iconTask?.cancel()
+        audioObserver = nil
         webView.stopLoading()
         stopCapture()
         webView.pauseAllMediaPlayback {}
@@ -409,33 +469,30 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         ]
     }
 
-    /// Asks the page for its icon, falling back to `/favicon.ico`.
+    /// Asks the page for its icons, falling back to `/favicon.ico`.
     private func refreshFavicon() {
-        let script = """
-        (() => {
-          const link = document.querySelector("link[rel~='icon'], link[rel='apple-touch-icon']");
-          return link ? link.href : null;
-        })()
-        """
-        webView.evaluateJavaScript(script) { [weak self] result, _ in
+        webView.evaluateJavaScript(SiteIcon.script, in: nil, in: ClickedElement.world) { [weak self] result in
             MainActor.assumeIsolated {
                 guard let self, let page = self.url, page.scheme == "http" || page.scheme == "https" else { return }
-                if let icon = (result as? String).flatMap(URL.init(string:)) ?? URL(string: "/favicon.ico", relativeTo: page) {
-                    self.loadIcon(at: icon.absoluteURL, forPageAt: page)
-                }
+                self.loadIcon(from: SiteIcon.ranked(SiteIcon.candidates(from: try? result.get()), page: page), forPageAt: page)
             }
         }
     }
 
-    private func loadIcon(at icon: URL, forPageAt page: URL) {
-        guard icon != iconURL else { return }
+    /// Shows the first of the addresses that turns out to be an image.
+    private func loadIcon(from addresses: [URL], forPageAt page: URL) {
+        guard addresses != iconURLs else { return }
         iconTask?.cancel()
-        iconURL = icon
+        iconURLs = addresses
         let generation = BrowsingData.iconGeneration
         iconTask = Task { [weak self, isPrivate] in
-            let data = await SiteIconLoader.data(at: icon)
+            var data: Data?
+            for address in addresses where data == nil && !Task.isCancelled {
+                data = await SiteIconLoader.data(at: address)
+            }
             guard !Task.isCancelled, let self else { return }
-            self.iconData = data
+            // A page that names no icon of its own gets the one saved for its site.
+            self.iconData = data ?? FaviconStore.shared.iconData(for: page)
             // Keep a copy for history and bookmarks, except in private windows.
             if !isPrivate, let data, generation == BrowsingData.iconGeneration {
                 FaviconStore.shared.save(data, forPageAt: page)
@@ -446,7 +503,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func forgetIcon() {
         iconTask?.cancel()
         iconTask = nil
-        iconURL = nil
+        iconURLs = []
         iconData = nil
     }
 }
@@ -522,6 +579,18 @@ extension BrowserTab: WKNavigationDelegate {
         begin(download)
     }
 
+    /// Downloads a link or an image from the page. With `chooseDestination`, the user picks where.
+    func download(_ url: URL, chooseDestination: ((String) async -> URL?)? = nil) {
+        var request = URLRequest(url: url)
+        // Some sites only serve their images to their own pages. As usual, others see the site only.
+        if let page = webView.url, let scheme = page.scheme, let host = page.host, scheme == url.scheme {
+            request.setValue("\(scheme)://\(host)/", forHTTPHeaderField: "Referer")
+        }
+        webView.startDownload(using: request) { [weak self] download in
+            self?.downloads?.add(download, chooseDestination: chooseDestination)
+        }
+    }
+
     private func begin(_ download: WKDownload) {
         downloads?.add(download)
         if isOpenedByPage && committedURL == nil { onRequestClose?() }
@@ -561,6 +630,7 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         committedURL = webView.url
+        applyZoom(SettingsStore.shared.values)
         pendingUpgrade = nil
         currentVisit = nil
         find.close()

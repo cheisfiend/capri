@@ -45,10 +45,14 @@ final class TabStore: ObservableObject {
             messageRouter, contentWorld: .page, name: WebNotifications.handlerName
         )
         installUserScripts(for: SettingsStore.shared.values)
+        configuration.userContentController.add(
+            clickedElementRouter, contentWorld: ClickedElement.world, name: ClickedElement.handlerName
+        )
         messageRouter.store = self
+        clickedElementRouter.store = self
         if let saved, !saved.tabs.isEmpty {
             restore(saved)
-            if let initialURL { newTab(url: initialURL) }
+            if initialURL != nil || saved.selectedIndex < 0 { newTab(url: initialURL) }
         } else {
             newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
         }
@@ -66,12 +70,15 @@ final class TabStore: ObservableObject {
     }
 
     private let messageRouter = TabMessageRouter()
+    private let clickedElementRouter = ClickedElementRouter()
+    private let privateZoom = PrivateZoom()
 
     /// Page scripts are rebuilt when settings change, so the next page load sees them.
     private func installUserScripts(for settings: BrowserSettings) {
         let controller = configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WebNotifications.userScript(for: settings, isPrivate: isPrivate))
+        controller.addUserScript(ClickedElement.script)
         if !WebFeatures.globalPrivacyControlHeader, settings.globalPrivacyControl {
             // Older WebKit can't send the Sec-GPC header; at least tell scripts.
             controller.addUserScript(WKUserScript(
@@ -170,9 +177,53 @@ final class TabStore: ObservableObject {
         configuration.userContentController.removeAllScriptMessageHandlers()
     }
 
-    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        tabs.reorder(fromOffsets: source, toOffset: destination)
+    /// The tabs matching a search, best first, or every tab in order when it is empty.
+    func search(_ query: String) -> [BrowserTab] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return tabs }
+        // Capri's own pages have no web address, so they stand in under theirs.
+        let searchable = tabs.compactMap { tab in
+            (tab.internalPage.flatMap { URL(string: $0.address) } ?? tab.displayURL)
+                .map { SuggestionIndex.Tab(id: tab.id, title: tab.displayTitle, url: $0) }
+        }
+        return SuggestionIndex(tabs: searchable, bookmarks: [], history: [], mergesTabs: false)
+            .suggestions(for: query, limit: tabs.count)
+            .compactMap { match in tabs.first { .tab($0.id) == match.source } }
     }
+
+    // MARK: - Pinning and order
+
+    /// Pinned tabs come first in `tabs`, always.
+    var pinnedTabs: [BrowserTab] { tabs.filter(\.isPinned) }
+    var unpinnedTabs: [BrowserTab] { tabs.filter { !$0.isPinned } }
+
+    /// Pins a tab after the other pinned ones, or puts it back at the top of the others.
+    func setPinned(_ pinned: Bool, _ tab: BrowserTab) {
+        guard tab.isPinned != pinned, let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        tab.isPinned = pinned
+        tabs.remove(at: index)
+        tabs.insert(tab, at: pinnedTabs.count)
+    }
+
+    /// Moves a tab to where another one is, pinning or unpinning it to match. Used while dragging.
+    func move(_ tab: BrowserTab, to target: BrowserTab) {
+        guard tab !== target, let from = tabs.firstIndex(where: { $0 === tab }),
+              let to = tabs.firstIndex(where: { $0 === target }) else { return }
+        let joinsGroup = tab.isPinned != target.isPinned
+        tab.isPinned = target.isPinned
+        tabs.remove(at: from)
+        // Joining a group from above lands before the target; otherwise the tab takes its place.
+        tabs.insert(tab, at: joinsGroup && from < to ? to - 1 : to)
+    }
+
+    /// Moves a tab to the end of the list, unpinning it.
+    func moveToEnd(_ tab: BrowserTab) {
+        guard let from = tabs.firstIndex(where: { $0 === tab }), from != tabs.count - 1 || tab.isPinned else { return }
+        tab.isPinned = false
+        tabs.append(tabs.remove(at: from))
+    }
+
+    /// The tab ⌘W goes to from a pinned one, which it leaves open: the nearest that isn't pinned.
+    var tabAfterPinned: BrowserTab? { unpinnedTabs.first }
 
     // MARK: - Recently closed
 
@@ -210,13 +261,16 @@ final class TabStore: ObservableObject {
     }
 
     private func restore(_ saved: SavedWindow) {
-        let restored = saved.tabs.map { savedTab in
+        // Pinned tabs come first, whatever the file says.
+        let savedTabs = saved.tabs.filter(\.isPinned) + saved.tabs.filter { !$0.isPinned }
+        let restored = savedTabs.map { savedTab in
             let tab = BrowserTab(configuration: configuration, isPrivate: isPrivate)
             tab.restore(savedTab)
             connect(tab)
             return tab
         }
         tabs = restored
+        guard saved.selectedIndex >= 0 else { return }
         selectedTabID = restored[min(max(saved.selectedIndex, 0), restored.count - 1)].id
         // Property observers don't run during init.
         selectedTab?.wake()
@@ -246,7 +300,14 @@ final class TabStore: ObservableObject {
             return child.webView
         }
         tab.whenReady = { [weak self] in await self?.rulesReady() }
+        tab.store = self
         tab.downloads = downloads
+        if isPrivate {
+            tab.privateZoom = privateZoom
+            tab.onPrivateZoomChange = { [weak self] in
+                self?.tabs.forEach { $0.applyZoom(SettingsStore.shared.values) }
+            }
+        }
         #if os(macOS)
         tab.onChooseFiles = { [weak self] parameters, answer in
             guard let choose = self?.onChooseFiles else { return answer(nil) }
@@ -267,7 +328,7 @@ final class TabStore: ObservableObject {
            let index = tabs.firstIndex(where: { $0.id == last.tab }) {
             return index + 1
         }
-        return selectedIndex.map { $0 + 1 } ?? tabs.endIndex
+        return max(selectedIndex.map { $0 + 1 } ?? tabs.endIndex, pinnedTabs.count)
     }
 
     private var lastBackgroundTab: (opener: BrowserTab.ID, tab: BrowserTab.ID)?

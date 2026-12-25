@@ -131,6 +131,9 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     /// When off, no site can show notifications or ask to.
     var allowNotifications = true
 
+    /// Page zoom per site, for sites not at 100%.
+    var siteZoom: [String: Double] = [:]
+
     // Advanced
     var javaScriptEnabled = true
     var webInspectorEnabled = false
@@ -157,6 +160,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         defaultPermissions = (try? c.decodeIfPresent([PermissionKind: PermissionDecision].self, forKey: .defaultPermissions)) ?? d.defaultPermissions
         sitePermissions = (try? c.decodeIfPresent([String: [PermissionKind: PermissionDecision]].self, forKey: .sitePermissions)) ?? d.sitePermissions
         allowNotifications = (try? c.decodeIfPresent(Bool.self, forKey: .allowNotifications)) ?? d.allowNotifications
+        siteZoom = (try? c.decodeIfPresent([String: Double].self, forKey: .siteZoom)) ?? d.siteZoom
         javaScriptEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .javaScriptEnabled)) ?? d.javaScriptEnabled
         webInspectorEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .webInspectorEnabled)) ?? d.webInspectorEnabled
     }
@@ -194,6 +198,15 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     mutating func setBlocksContent(_ blocks: Bool, on host: String) {
         let key = Self.siteKey(host)
         if blocks { blockerExceptions.remove(key) } else { blockerExceptions.insert(key) }
+    }
+
+    func zoom(on host: String) -> Double {
+        // A damaged value could make every page of a site unreadable.
+        min(max(siteZoom[Self.siteKey(host)] ?? 1, PageZoom.levels.first!), PageZoom.levels.last!)
+    }
+
+    mutating func setZoom(_ zoom: Double, on host: String) {
+        siteZoom[Self.siteKey(host)] = zoom == 1 ? nil : zoom
     }
 
     /// Sites are stored by host without `www.`.
