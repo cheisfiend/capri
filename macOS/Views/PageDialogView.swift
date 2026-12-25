@@ -8,6 +8,7 @@ struct PageDialogView: View {
 
     @State private var text: String
     @State private var stopMore = false
+    @State private var messageHeight: CGFloat = 16
     @FocusState private var isTextFocused: Bool
 
     init(dialog: PageDialog, answer: @escaping (_ accepted: Bool, _ text: String, _ stopMore: Bool) -> Void) {
@@ -37,11 +38,12 @@ struct PageDialogView: View {
                     .font(.system(size: 13, weight: .semibold))
 
                 if !dialog.message.isEmpty {
-                    ViewThatFits(in: .vertical) {
-                        messageText
-                        ScrollView { messageText }
+                    // As tall as the message, and scrolling once that is too much.
+                    ScrollView {
+                        messageText.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { messageHeight = $0 }
                     }
-                    .frame(maxHeight: 220)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(messageHeight, 220))
                 }
 
                 if isPrompt {
