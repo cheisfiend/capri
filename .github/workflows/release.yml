@@ -1,0 +1,105 @@
+name: Release
+
+# Pushing a version tag, such as v0.3.0, packages Capri and drafts a GitHub Release with it.
+# Running it by hand only packages Capri, and keeps the disk image with the run.
+#
+# Every secret is optional. Without them the build is ad-hoc signed and not notarized.
+# docs/RELEASING.md says what each one holds.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the tag matches the app's version
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(xcodebuild -project Capri.xcodeproj -target Capri -showBuildSettings 2>/dev/null | awk '$1 == "MARKETING_VERSION" { print $3 }')"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the app is version $version."
+            exit 1
+          fi
+          if [[ ! -f "docs/release-notes/$version.md" ]]; then
+            echo "::error::docs/release-notes/$version.md is missing."
+            exit 1
+          fi
+
+      - name: Set up signing
+        env:
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          if [[ -z "$CERTIFICATE" ]]; then
+            echo "::notice::No Developer ID certificate, so this build is ad-hoc signed and not notarized."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          if [[ -z "$identity" ]]; then
+            echo "::error::DEVELOPER_ID_CERTIFICATE holds no Developer ID Application certificate with its private key."
+            exit 1
+          fi
+          echo "CAPRI_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "CAPRI_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+
+          if [[ -n "$NOTARY_KEY" ]]; then
+            printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            echo "CAPRI_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+            echo "CAPRI_NOTARY_KEY_ID=$NOTARY_KEY_ID" >> "$GITHUB_ENV"
+            echo "CAPRI_NOTARY_ISSUER=$NOTARY_ISSUER" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No notary key, so this build is signed but not notarized."
+          fi
+
+      - name: Package
+        run: scripts/package.sh "$RUNNER_TEMP/release"
+
+      - name: Remove the signing keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Capri
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+
+      - name: Draft the GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release/* --draft --verify-tag \
+            --title "Capri $version" --notes-file "docs/release-notes/$version.md"
