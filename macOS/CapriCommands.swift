@@ -13,7 +13,11 @@ struct CapriCommands: Commands {
 
     var body: some Commands {
         // File
-        CommandGroup(after: .newItem) {
+        // Replaces the system's items, which would list private windows a second time.
+        CommandGroup(replacing: .newItem) {
+            Button("New Window") { openWindow(id: CapriApp.windowID) }
+                .keyboardShortcut("n", modifiers: .command)
+
             Button("New Private Window") { openWindow(id: "private") }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
 
