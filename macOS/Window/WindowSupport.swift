@@ -103,7 +103,11 @@ final class NativeTrafficLights {
         // would only cover the top of the panel. Take it away there; put it back after.
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.window?.toolbar = nil }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.window?.toolbar = nil
+                self.showButtonsInFullScreen()
+            }
         })
         observers.append(center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -127,13 +131,14 @@ final class NativeTrafficLights {
         pendingHide?.cancel()
         pendingHide = nil
         isVisible = visible
-        let isFullScreen = window.styleMask.contains(.fullScreen)
+        // The panel's visibility is applied again when the window leaves full screen.
+        guard !window.styleMask.contains(.fullScreen) else { return showButtonsInFullScreen() }
         let duration = animated ? Self.fadeDuration : 0
 
         if visible {
             // Attach the toolbar while the buttons are still transparent, so the
             // move to their new spot is never seen.
-            if window.toolbar == nil && !isFullScreen { window.toolbar = toolbar }
+            if window.toolbar == nil { window.toolbar = toolbar }
             buttons.forEach { $0.isHidden = false }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = duration
@@ -153,6 +158,17 @@ final class NativeTrafficLights {
             }
             pendingHide = work
             DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+        }
+    }
+
+    /// In full screen the buttons belong to the bar that slides down from the top of the
+    /// screen, so they no longer follow the panel.
+    private func showButtonsInFullScreen() {
+        pendingHide?.cancel()
+        pendingHide = nil
+        buttons.forEach {
+            $0.isHidden = false
+            $0.alphaValue = 1
         }
     }
 

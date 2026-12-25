@@ -39,11 +39,13 @@ final class SidePanelController: ObservableObject {
     }
 
     private var hideTask: Task<Void, Never>?
+    private var isPointerNearPanel = false
 
     // MARK: Input
 
     /// Feed every pointer position, in window coordinates measured from the leading edge.
     func pointerMoved(to point: CGPoint, panelWidth: CGFloat) {
+        isPointerNearPanel = point.x <= panelWidth + Self.hideMargin
         if point.x <= Self.activationEdgeWidth {
             reveal()
         } else if point.x > panelWidth + Self.hideMargin {
@@ -58,6 +60,7 @@ final class SidePanelController: ObservableObject {
 
     /// The pointer left the window entirely.
     func pointerExitedWindow() {
+        isPointerNearPanel = false
         scheduleHide()
     }
 
@@ -67,11 +70,6 @@ final class SidePanelController: ObservableObject {
         setHoverRevealed(true)
     }
 
-    func hideNow() {
-        cancelHide()
-        setHoverRevealed(false)
-    }
-
     func togglePinned() {
         withAnimation(Self.animation) { isPinned.toggle() }
     }
@@ -79,6 +77,8 @@ final class SidePanelController: ObservableObject {
     func setEditingAddress(_ editing: Bool) {
         guard editing != isEditingAddress else { return }
         withAnimation(Self.animation) { isEditingAddress = editing }
+        // A panel opened from the keyboard has no pointer over it whose leaving would hide it.
+        if !editing && !isPointerNearPanel { scheduleHide() }
     }
 
     func setShowingBlankTab(_ blank: Bool) {
