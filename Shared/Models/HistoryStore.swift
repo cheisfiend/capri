@@ -22,10 +22,11 @@ final class HistoryStore: ObservableObject {
     @Published private(set) var entries: [HistoryEntry]
 
     /// Oldest visits are dropped past this many.
-    private let limit = 20_000
-    private let file = JSONFileStore<[HistoryEntry]>(name: "History")
+    static let limit = 20_000
+    private let file: JSONFileStore<[HistoryEntry]>
 
-    init() {
+    init(folder: URL? = nil) {
+        file = JSONFileStore(name: "History", folder: folder)
         entries = file.load() ?? []
     }
 
@@ -43,7 +44,7 @@ final class HistoryStore: ObservableObject {
         }
         let entry = HistoryEntry(url: url, title: title, visitedAt: .now)
         entries.insert(entry, at: 0)
-        if entries.count > limit { entries.removeLast(entries.count - limit) }
+        if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
         persist()
         return entry.id
     }
@@ -95,6 +96,9 @@ final class HistoryStore: ObservableObject {
     }
 
     private func persist() { file.save(entries) }
+
+    /// Writes a change that is still waiting to be saved.
+    func flush() { file.flush() }
 }
 
 /// Site icons, kept per host so history and bookmarks can show them without the page open.
@@ -106,11 +110,12 @@ final class FaviconStore: ObservableObject {
     /// Image data (PNG, ICO …) by host.
     @Published private(set) var icons: [String: Data]
 
-    private let file = JSONFileStore<[String: Data]>(name: "Favicons")
+    private let file: JSONFileStore<[String: Data]>
     private var inFlight: Set<String> = []
     private let limit = 1_000
 
-    init() {
+    init(folder: URL? = nil) {
+        file = JSONFileStore(name: "Favicons", folder: folder)
         icons = file.load() ?? [:]
     }
 

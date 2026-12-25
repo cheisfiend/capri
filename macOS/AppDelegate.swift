@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        PendingSaves.flushAll()
         if SettingsStore.shared.values.clearHistoryOnQuit {
             HistoryStore.shared.clear(since: nil)
             ClosedTabList.shared.removeAll()

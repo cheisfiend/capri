@@ -135,7 +135,7 @@ final class TabStore: ObservableObject {
     }
 
     func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        tabs.move(fromOffsets: source, toOffset: destination)
+        tabs.reorder(fromOffsets: source, toOffset: destination)
     }
 
     // MARK: - Recently closed

@@ -213,13 +213,17 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    private let file = JSONFileStore<BrowserSettings>(name: "Settings")
+    private let file: JSONFileStore<BrowserSettings>
 
-    init() {
+    init(folder: URL? = nil) {
+        file = JSONFileStore(name: "Settings", folder: folder)
         let loaded = file.load() ?? BrowserSettings()
         values = loaded
         AddressResolver.searchTemplate = loaded.searchEngine.template
     }
+
+    /// Writes a change that is still waiting to be saved.
+    func flush() { file.flush() }
 }
 
 // Saved as JSON objects keyed by name rather than arrays of pairs.
