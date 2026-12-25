@@ -74,6 +74,8 @@ struct AddressField: View {
                 .transition(.opacity)
             }
 
+            if !isFocused.wrappedValue && tab.isShowingWebPage { ReaderButton(tab: tab, reader: tab.reader) }
+
             if isBlockingPaused {
                 Button { showingSiteInfo = true } label: {
                     Image(systemName: "shield.slash")
@@ -201,6 +203,26 @@ struct AddressField: View {
         text = restingText
         isFocused.wrappedValue = false
         onCancel()
+    }
+}
+
+/// Opens and closes Reader Mode, on pages that have an article.
+private struct ReaderButton: View {
+    let tab: BrowserTab
+    @ObservedObject var reader: ReaderMode
+
+    var body: some View {
+        if reader.isAvailable || reader.isActive {
+            Button { Task { _ = await tab.toggleReader() } } label: {
+                Image(systemName: "doc.plaintext")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(reader.isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .frame(width: 16, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(reader.isActive ? "Close Reader Mode (⇧⌘R)" : "Open Reader Mode (⇧⌘R)")
+        }
     }
 }
 

@@ -20,7 +20,8 @@ final class SidePanelController: ObservableObject {
     /// How long the panel stays when it shows itself, such as when a download starts.
     static let peekDuration: TimeInterval = 2.5
     /// The slide in and out.
-    static let animation: Animation = .spring(response: 0.38, dampingFraction: 0.82)
+    static let animation: Animation = .spring(response: slideResponse, dampingFraction: slideDamping)
+    static let slideResponse = 0.38, slideDamping = 0.82
 
     // MARK: State
 

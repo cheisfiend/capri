@@ -11,6 +11,7 @@ struct BrowserView: View {
     }
     @FocusState private var addressFocused: Bool
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let panel = state.panel
@@ -19,26 +20,26 @@ struct BrowserView: View {
             // Only visible beside a pinned panel; drags the window like a title bar.
             WindowDragArea()
 
-            if let tab = state.selectedTab {
-                // The page fills the window edge to edge, and makes room for a pinned panel.
-                PageView(tab: tab, state: state)
-                    .id(tab.id)
-                    .padding(.leading, panel.isPinned ? PanelLayout.width + PanelLayout.inset * 2 : 0)
-            }
+            // The page fills the window edge to edge, and makes room for a pinned panel.
+            PagePanes(state: state)
+                .padding(.leading, panel.isPinned ? PanelLayout.width + PanelLayout.inset * 2 : 0)
 
             SidePanel(state: state, addressFocused: $addressFocused)
                 .frame(width: PanelLayout.width)
                 .padding(PanelLayout.inset)
-                .offset(x: panel.isVisible ? 0 : -(PanelLayout.width + PanelLayout.inset + 40))
+                .offset(x: panel.isVisible || reduceMotion ? 0 : -PanelLayout.hiddenOffset)
                 .opacity(panel.isVisible ? 1 : 0)
                 .allowsHitTesting(panel.isVisible)
 
-            if state.isSearchingTabs {
-                SearchOverlay(prompt: "Search open tabs", emptyText: "No matching tabs", rows: tabRows) {
-                    state.isSearchingTabs = false
-                    state.focusWebView()
-                }
-                .transition(.opacity)
+            switch state.overlay {
+            case .tabs:
+                SearchOverlay(prompt: "Search open tabs", emptyText: "No matching tabs", rows: tabRows, onClose: closeOverlay)
+                    .transition(.opacity)
+            case .palette:
+                CommandPalette(state: state, onClose: closeOverlay)
+                    .transition(.opacity)
+            case nil:
+                EmptyView()
             }
         }
         .overlay(alignment: .top) {
@@ -53,7 +54,7 @@ struct BrowserView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.14), value: state.isSearchingTabs)
+        .animation(.easeOut(duration: 0.14), value: state.overlay)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: state.notice)
         .background(VisualEffectBackground())
         .background(
@@ -61,7 +62,8 @@ struct BrowserView: View {
                 onMove: { point in
                     state.panel.pointerMoved(to: point, panelWidth: PanelLayout.width + PanelLayout.inset)
                 },
-                onExit: { state.panel.pointerExitedWindow() }
+                onExit: { state.panel.pointerExitedWindow() },
+                onPress: selectPane
             )
         )
         .background(WindowAccessor(onWindow: configure))
@@ -75,11 +77,18 @@ struct BrowserView: View {
         .onChange(of: addressFocused) { _, focused in
             state.panel.setEditingAddress(focused)
         }
+        .onChange(of: state.tabs.selectedTabID) {
+            // A shortcut or menu item went somewhere else while the overlay was open.
+            state.overlay = nil
+        }
         .onChange(of: panel.isVisible) { _, visible in
-            state.trafficLights?.setVisible(visible)
+            state.trafficLights?.setVisible(visible, slides: !reduceMotion)
         }
         .sheet(item: $state.bookmarkDraft) { draft in
             BookmarkEditorSheet(draft: draft)
+        }
+        .sheet(item: $state.workspaceDraft) { draft in
+            WorkspaceEditor(draft: draft) { state.save($0) }
         }
         .onAppear {
             if !state.isPrivate { LinkRouter.shared.register(state) }
@@ -87,6 +96,23 @@ struct BrowserView: View {
             // Each window from the last session opens the next one, until all are back.
             if !state.isPrivate, SessionStore.shared.hasWaitingWindows { openWindow(id: CapriApp.windowID) }
         }
+    }
+
+    private func closeOverlay() {
+        state.overlay = nil
+        state.focusWebView()
+    }
+
+    /// A click in a pane of the split view gives it the focus.
+    private func selectPane(at point: CGPoint) {
+        guard let split = state.tabs.split, state.overlay == nil, let width = state.window?.contentView?.bounds.width else { return }
+        let panel = PanelLayout.width + PanelLayout.inset * 2
+        let start = state.panel.isPinned ? panel : 0
+        guard point.x > start, !(state.panel.isVisible && point.x < panel) else { return }
+        let divider = start + (width - start) * state.splitFraction
+        guard abs(point.x - divider) > PagePanes.dividerWidth else { return }
+        let id = point.x < divider ? split.leading : split.trailing
+        if let tab = state.tabs.tabs.first(where: { $0.id == id }) { state.tabs.select(tab) }
     }
 
     /// The window's tabs that match what is typed in the tab search, or all of them.
@@ -120,16 +146,103 @@ struct BrowserView: View {
     }
 }
 
-/// The selected tab's page, or the start page when the tab is blank.
+/// The page on screen, or two side by side in a split view.
+private struct PagePanes: View {
+    @ObservedObject var state: BrowserWindowState
+    @State private var startFraction: Double?
+    @State private var isHoveringDivider = false
+
+    static let dividerWidth: CGFloat = 7
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width, first = (width * state.splitFraction).rounded()
+            let gap = Self.dividerWidth
+
+            ZStack(alignment: .topLeading) {
+                // One list whether split or not, so opening, closing and swapping never rebuild a page.
+                ForEach(panes) { tab in
+                    let isTrailing = tab.id == state.tabs.split?.trailing
+                    let isSplit = state.tabs.split != nil
+                    PageView(tab: tab, state: state, isSelected: tab.id == state.tabs.selectedTabID,
+                             panelInset: isTrailing || !state.panel.isVisible || state.panel.isPinned
+                                 ? 0 : PanelLayout.width + PanelLayout.inset)
+                        .overlay(alignment: .top) {
+                            if isSplit && tab.id == state.tabs.selectedTabID {
+                                Rectangle().fill(.tint).frame(height: 2).allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .frame(width: !isSplit ? width : isTrailing ? width - first - gap / 2 : first - gap / 2)
+                        .padding(.leading, isTrailing ? first + gap / 2 : 0)
+                }
+
+                if state.tabs.split != nil {
+                    divider(in: width).padding(.leading, first - gap / 2)
+                }
+            }
+            .coordinateSpace(name: "panes")
+        }
+    }
+
+    private var panes: [BrowserTab] {
+        guard let split = state.tabs.split else { return state.selectedTab.map { [$0] } ?? [] }
+        return state.tabs.tabs.filter { split.contains($0.id) }
+    }
+
+    /// Drags to resize the panes. A double-click makes them equal again.
+    private func divider(in width: CGFloat) -> some View {
+        Color.clear
+            .overlay {
+                Capsule()
+                    .fill(Color.primary.opacity(isHoveringDivider || startFraction != nil ? 0.45 : 0.18))
+                    .frame(width: 3, height: 36)
+            }
+            .frame(width: Self.dividerWidth)
+            .contentShape(Rectangle().inset(by: -2))
+            .onHover { inside in
+                isHoveringDivider = inside
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("panes"))
+                    .onChanged { drag in
+                        let start = startFraction ?? state.splitFraction
+                        startFraction = start
+                        state.splitFraction = min(max(start + drag.translation.width / width, 0.25), 0.75)
+                    }
+                    .onEnded { _ in startFraction = nil }
+            )
+            .onTapGesture(count: 2) { state.splitFraction = 0.5 }
+            .animation(.easeOut(duration: 0.12), value: isHoveringDivider)
+            .accessibilityElement()
+            .accessibilityLabel("Split View divider")
+            .accessibilityValue("\(Int(state.splitFraction * 100)) percent")
+            .accessibilityAdjustableAction { direction in
+                let step = direction == .increment ? 0.05 : -0.05
+                state.splitFraction = min(max(state.splitFraction + step, 0.25), 0.75)
+            }
+    }
+}
+
+/// One tab's page, or the start page when the tab is blank.
 private struct PageView: View {
     @ObservedObject var tab: BrowserTab
     @ObservedObject private var find: FindInPage
+    @ObservedObject private var reader: ReaderMode
     let state: BrowserWindowState
+    /// Whether the tab is the window's selected one; in a split view the other pane isn't.
+    let isSelected: Bool
+    /// How much of the pane's leading edge the floating panel covers.
+    let panelInset: CGFloat
 
-    init(tab: BrowserTab, state: BrowserWindowState) {
+    init(tab: BrowserTab, state: BrowserWindowState, isSelected: Bool, panelInset: CGFloat) {
         self.tab = tab
         self.state = state
+        self.isSelected = isSelected
+        self.panelInset = panelInset
         find = tab.find
+        reader = tab.reader
     }
 
     var body: some View {
@@ -137,6 +250,13 @@ private struct PageView: View {
             WebViewContainer(webView: tab.webView, cornerRadius: 0)
                 .opacity(tab.internalPage == nil ? 1 : 0)
                 .allowsHitTesting(tab.internalPage == nil)
+                // Out of reach under the article in Reader Mode.
+                .accessibilityHidden(reader.isActive)
+
+            if let article = reader.webView, tab.isShowingWebPage {
+                WebViewContainer(webView: article, cornerRadius: 0)
+                    .transition(.opacity)
+            }
 
             if tab.isBlank {
                 StartPage(isPrivate: tab.isPrivate)
@@ -146,8 +266,7 @@ private struct PageView: View {
             if let error = tab.loadError, tab.internalPage == nil {
                 ErrorPage(error: error, tryAgain: { tab.reload() }, goBack: { tab.dismissError() },
                           continueInsecurely: { tab.loadInsecurely($0) })
-                    .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
-                        ? PanelLayout.width + PanelLayout.inset : 0)
+                    .safeAreaPadding(.leading, panelInset)
                     .transition(.opacity)
             }
 
@@ -163,9 +282,8 @@ private struct PageView: View {
             if let page = tab.internalPage {
                 internalView(for: page)
                     // Capri's own pages make room for the floating panel instead of hiding under it.
-                    .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
-                        ? PanelLayout.width + PanelLayout.inset : 0)
-                    .animation(.spring(response: 0.34, dampingFraction: 0.86), value: state.panel.isVisible)
+                    .safeAreaPadding(.leading, panelInset)
+                    .animation(.spring(response: 0.34, dampingFraction: 0.86), value: panelInset)
                     .transition(.opacity)
             }
         }
@@ -177,8 +295,7 @@ private struct PageView: View {
                 .id(request.id)
                 .padding(.top, 14)
                 // Centered over the page, clear of the floating panel.
-                .padding(.leading, state.panel.isVisible && !state.panel.isPinned
-                    ? PanelLayout.width + PanelLayout.inset : 0)
+                .padding(.leading, panelInset)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -190,6 +307,10 @@ private struct PageView: View {
                 }
                 .padding(12)
                 .transition(.move(edge: .top).combined(with: .opacity))
+            } else if reader.isActive && tab.isShowingWebPage {
+                ReaderControls { reader.close() }
+                    .padding(12)
+                    .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.15), value: find.isActive)
@@ -197,8 +318,9 @@ private struct PageView: View {
         .animation(.easeOut(duration: 0.12), value: tab.dialogs.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .animation(.easeOut(duration: 0.15), value: tab.internalPage)
-        .onChange(of: tab.isBlank, initial: true) { _, blank in
-            state.panel.setShowingBlankTab(blank)
+        .animation(.easeOut(duration: 0.18), value: reader.isActive)
+        .onChange(of: [tab.isBlank, isSelected], initial: true) { _, _ in
+            if isSelected { state.panel.setShowingBlankTab(tab.isBlank) }
         }
     }
 

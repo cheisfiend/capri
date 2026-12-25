@@ -21,6 +21,8 @@ struct SearchOverlay: View {
     let emptyText: String
     /// The results for what is typed, best first.
     let rows: (String) -> [SearchRow]
+    /// Called as the user types, for results that take a moment to find.
+    var onQuery: (String) -> Void = { _ in }
     let onClose: () -> Void
 
     @State private var query = ""
@@ -72,7 +74,10 @@ struct SearchOverlay: View {
             .padding(.top, 90)
         }
         .onAppear { isFocused = true }
-        .onChange(of: query) { selection = 0 }
+        .onChange(of: query) {
+            selection = 0
+            onQuery(query)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(prompt)
         .accessibilityAddTraits(.isModal)

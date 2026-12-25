@@ -15,7 +15,8 @@ final class FindInPage: ObservableObject {
     /// Fires when the find field should take keyboard focus.
     let focusRequests = PassthroughSubject<Void, Never>()
 
-    private weak var webView: WKWebView?
+    /// The page to search: the tab's, or the article in Reader Mode.
+    weak var webView: WKWebView?
     private var searchNumber = 0
 
     init(webView: WKWebView) {

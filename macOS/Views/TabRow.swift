@@ -23,6 +23,13 @@ struct TabRow: View {
 
             Spacer(minLength: 0)
 
+            if state.tabs.split?.contains(tab.id) == true {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityLabel("In Split View")
+            }
+
             if !tab.dialogs.isEmpty && !isSelected {
                 Image(systemName: "exclamationmark.bubble.fill")
                     .font(.system(size: 11))
@@ -118,6 +125,23 @@ private struct TabMenu: View {
         }
         if let url = tab.url {
             Button("Copy Link") { NSPasteboard.general.copy(url) }
+        }
+        Divider()
+        if state.tabs.split?.contains(tab.id) == true {
+            Button("Close Split View") { state.tabs.closeSplit() }
+        } else {
+            Button("Open in Split View") { state.tabs.openSplit(with: tab) }
+                .disabled(tab.id == state.tabs.selectedTabID)
+        }
+        if !state.isPrivate, !WorkspaceStore.shared.workspaces.isEmpty {
+            Menu("Move to Workspace") {
+                if state.tabs.workspaceID != nil {
+                    Button(BrowserWindowState.ownTabsName) { state.tabs.move(tab, toWorkspace: nil) }
+                }
+                ForEach(WorkspaceStore.shared.workspaces.filter { $0.id != state.tabs.workspaceID }) { workspace in
+                    Button(workspace.name) { state.tabs.move(tab, toWorkspace: workspace.id) }
+                }
+            }
         }
         Divider()
         Button("Close Tab") { state.close(tab) }

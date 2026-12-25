@@ -28,6 +28,7 @@ class CapriTestCase: XCTestCase {
         folder = Self.sandbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         SettingsStore.shared.values = BrowserSettings()
+        WorkspaceStore.shared = WorkspaceStore(folder: folder)
         HistoryStore.shared.clear(since: nil)
         ClosedTabList.shared.removeAll()
     }
