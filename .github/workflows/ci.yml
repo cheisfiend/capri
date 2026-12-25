@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Xcode ${{ matrix.xcode }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Xcode Capri supports. Newer features are left out of this build.
+          - xcode: "16.0"
+            runner: macos-15
+            flags: ""
+          # The current Xcode, where a new source warning fails the build.
+          - xcode: "27"
+            runner: xcode-27
+            flags: SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Choose Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          xcodebuild -version
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Capri.xcodeproj -scheme Capri -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" ${{ matrix.flags }} build-for-testing
+
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild -project Capri.xcodeproj -scheme Capri -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/Tests.xcresult" \
+            ${{ matrix.flags }} test-without-building
+
+      - name: Keep the results of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Tests-Xcode-${{ matrix.xcode }}
+          path: ${{ runner.temp }}/Tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

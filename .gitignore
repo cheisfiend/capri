@@ -8,3 +8,6 @@ xcuserdata/
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Coverage data from running tests by hand
+*.profraw
