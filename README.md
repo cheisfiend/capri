@@ -31,7 +31,7 @@ You need a Mac with **macOS 14 Sonoma or later** and **Xcode 16 or later** (the 
 2. In Xcode, pick the **Capri** scheme and **My Mac** as the run destination (top of the window).
 3. Press **⌘R** to build and run.
 
-No Apple developer account is needed to run it locally: the project signs with an ad-hoc "Sign to Run Locally" identity. 
+No Apple developer account is needed to run it locally: the project signs with an ad-hoc "Sign to Run Locally" identity.
 To build from the command line instead, or run the tests:
 
 ```sh
