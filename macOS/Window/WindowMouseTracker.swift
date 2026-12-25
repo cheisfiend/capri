@@ -8,22 +8,27 @@ import SwiftUI
 struct WindowMouseTracker: NSViewRepresentable {
     var onMove: (CGPoint) -> Void
     var onExit: () -> Void
+    /// Called with every press of a mouse button, before whatever is under the pointer gets it.
+    var onPress: (CGPoint) -> Void = { _ in }
 
     func makeNSView(context: Context) -> TrackingView {
         let view = TrackingView()
         view.onMove = onMove
         view.onExit = onExit
+        view.onPress = onPress
         return view
     }
 
     func updateNSView(_ view: TrackingView, context: Context) {
         view.onMove = onMove
         view.onExit = onExit
+        view.onPress = onPress
     }
 
     final class TrackingView: NSView {
         var onMove: ((CGPoint) -> Void)?
         var onExit: (() -> Void)?
+        var onPress: ((CGPoint) -> Void)?
 
         private var monitor: Any?
 
@@ -42,7 +47,7 @@ struct WindowMouseTracker: NSViewRepresentable {
             guard let window else { return }
             window.acceptsMouseMovedEvents = true
             monitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.mouseMoved, .mouseEntered]
+                matching: [.mouseMoved, .mouseEntered, .leftMouseDown, .rightMouseDown]
             ) { [weak self] event in
                 self?.handle(event)
                 return event
@@ -71,7 +76,10 @@ struct WindowMouseTracker: NSViewRepresentable {
             if userInterfaceLayoutDirection == .rightToLeft {
                 point.x = bounds.width - point.x
             }
-            onMove?(point)
+            switch event.type {
+            case .leftMouseDown, .rightMouseDown: onPress?(point)
+            default: onMove?(point)
+            }
         }
 
         private func removeMonitor() {

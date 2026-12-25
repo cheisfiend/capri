@@ -10,8 +10,29 @@ final class TabStore: ObservableObject {
 
     @Published private(set) var tabs: [BrowserTab] = []
     @Published private(set) var selectedTabID: BrowserTab.ID? {
-        didSet { if selectedTabID != oldValue { selectedTab?.wake() } }
+        didSet {
+            guard selectedTabID != oldValue else { return }
+            // Choosing a tab that isn't in the split shows it in the pane that had the focus.
+            if var split, let selectedTabID, !split.contains(selectedTabID), let oldValue {
+                split.replace(oldValue, with: selectedTabID)
+                self.split = split
+                // An empty pane has done its job once something else takes its place.
+                if let old = tabs.first(where: { $0.id == oldValue }), old.isBlank { close(old) }
+            }
+            selectedTab?.wake()
+        }
     }
+
+    /// The two tabs shown side by side, if any. The selected tab is always one of them.
+    @Published private(set) var split: SplitView?
+
+    /// The workspace whose tabs these are, or nil for the window's own.
+    @Published private(set) var workspaceID: Workspace.ID?
+    /// The tabs of the window's other workspaces, still loaded.
+    private var parked: [Workspace.ID?: ParkedTabs] = [:]
+
+    /// Every tab of the window, in whichever workspace.
+    var allTabs: [BrowserTab] { tabs + parked.values.flatMap(\.tabs) }
 
     /// Recently closed tabs. Normal windows share one list, so a tab can be reopened after its
     /// window is gone; a private window keeps its own, which disappears with it.
@@ -49,9 +70,12 @@ final class TabStore: ObservableObject {
         if let saved, !saved.tabs.isEmpty {
             restore(saved)
             if initialURL != nil || saved.selectedIndex < 0 { newTab(url: initialURL) }
-        } else {
+        } else if saved?.workspace == nil || initialURL != nil {
             newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
         }
+
+        if initialURL == nil, let workspace = saved?.workspace { open(workspace: workspace) }
+        if tabs.isEmpty { newTab(url: SettingsStore.shared.values.newPageURL) }
 
         // Settings that live on each web view are applied to open tabs as they change.
         settingsObserver = SettingsStore.shared.$values
@@ -61,7 +85,7 @@ final class TabStore: ObservableObject {
                     guard let self else { return }
                     self.applyShared(values)
                     self.updateRuleLists(for: values)
-                    for tab in self.tabs {
+                    for tab in self.allTabs {
                         self.installUserScripts(for: values, in: tab.webView.configuration.userContentController)
                         tab.apply(values)
                     }
@@ -119,7 +143,7 @@ final class TabStore: ObservableObject {
             let lists = await ContentBlockers.shared.ruleLists(for: settings)
             guard !Task.isCancelled, let self else { return }
             self.ruleLists = lists
-            self.tabs.forEach { $0.ruleLists = lists }
+            self.allTabs.forEach { $0.ruleLists = lists }
         }
     }
 
@@ -131,7 +155,7 @@ final class TabStore: ObservableObject {
     private var ruleListObserver: AnyCancellable?
 
     func tab(for webView: WKWebView?) -> BrowserTab? {
-        tabs.first { $0.webView === webView }
+        allTabs.first { $0.webView === webView }
     }
 
     /// Opens links meant for other apps; the platform's interface decides how.
@@ -176,24 +200,52 @@ final class TabStore: ObservableObject {
     /// Closes a tab. Returns `false` when it was the last one, so the caller can close the window.
     @discardableResult
     func close(_ tab: BrowserTab) -> Bool {
-        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return true }
-        guard tabs.count > 1 else { return false }
-
-        let wasSelected = tab.id == selectedTabID
-        remember(tab)
-        tab.close()
-        tabs.remove(at: index)
-
-        if wasSelected {
-            select(index: min(index, tabs.count - 1))
+        guard tabs.contains(where: { $0 === tab }) else {
+            // A page in a workspace that isn't on screen closed itself.
+            for id in Array(parked.keys) where parked[id]?.tabs.contains(where: { $0 === tab }) == true {
+                parked[id]?.tabs.removeAll { $0 === tab }
+                tab.close()
+            }
+            return true
         }
+        guard tabs.count > 1 else {
+            // A workspace stays when its last tab closes. Closing an empty one goes back.
+            guard workspaceID != nil else { return false }
+            if tab.isBlank {
+                open(workspace: nil)
+            } else {
+                newTab()
+                close(tab)
+            }
+            return true
+        }
+
+        remember(tab)
+        takeOut(tab)
+        tab.close()
         return true
+    }
+
+    /// Takes a tab out of the list, selecting another one if need be. There must be another.
+    private func takeOut(_ tab: BrowserTab) {
+        // The other pane takes the whole window.
+        if let split, split.contains(tab.id) {
+            self.split = nil
+            selectedTabID = split.other(than: tab.id)
+        }
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        let wasSelected = tab.id == selectedTabID
+        tabs.remove(at: index)
+        if wasSelected { select(index: min(index, tabs.count - 1)) }
     }
 
     /// Ends every tab when the window closes, keeping them in the recently closed list.
     func closeAll() {
-        tabs.reversed().forEach(remember)
-        tabs.forEach { $0.close() }
+        saveWorkspaces()
+        // Workspaces are kept, so only the window's own tabs need to be reopened.
+        (workspaceID == nil ? tabs : parked[nil]?.tabs ?? []).reversed().forEach(remember)
+        allTabs.forEach { $0.close() }
+        for id in heldWorkspaces { WorkspaceStore.shared.setHolder(nil, of: id) }
         if isPrivate { downloads.cancelAll() }
         settingsObserver = nil
         ruleListObserver = nil
@@ -248,6 +300,141 @@ final class TabStore: ObservableObject {
     /// The tab ⌘W goes to from a pinned one, which it leaves open: the nearest that isn't pinned.
     var tabAfterPinned: BrowserTab? { unpinnedTabs.first }
 
+    // MARK: - Split view
+
+    /// Shows a tab beside the selected one, or a new one. The new pane gets the focus, so the next
+    /// page chosen from the panel opens there.
+    func openSplit(with tab: BrowserTab? = nil) {
+        guard let selected = selectedTab, tab !== selected else { return }
+        let other = tab ?? newTab(url: SettingsStore.shared.values.newPageURL, select: false)
+        split = SplitView(leading: selected.id, trailing: other.id)
+        selectedTabID = other.id
+    }
+
+    /// Goes back to one page: the one that has the focus.
+    func closeSplit() { split = nil }
+
+    func swapSplit() { split?.swap() }
+
+    func selectOtherPane() {
+        if let split, let selectedTabID { self.selectedTabID = split.other(than: selectedTabID) }
+    }
+
+    // MARK: - Workspaces
+
+    /// Asked to come to the front, when a workspace chosen in another window is open here.
+    var onBringForward: (@MainActor () -> Void)?
+
+    private var heldWorkspaces: [Workspace.ID] { ([workspaceID] + parked.keys).compactMap { $0 } }
+
+    /// Shows a workspace, or the window's own tabs for nil. The current tabs stay loaded.
+    func open(workspace id: Workspace.ID?) {
+        guard id != workspaceID, !isPrivate else { return }
+        var saved: SavedWindow?
+        if let id {
+            guard let workspace = WorkspaceStore.shared[id] else { return }
+            if let holder = WorkspaceStore.shared.holder(of: id), holder !== self {
+                if holder.workspaceID == id {
+                    holder.onBringForward?()
+                    return
+                }
+                holder.release(workspace: id)
+            }
+            // Read again, since the other window may just have saved it.
+            let current = WorkspaceStore.shared[id] ?? workspace
+            saved = SavedWindow(tabs: current.tabs, selectedIndex: max(current.selectedIndex, 0))
+            WorkspaceStore.shared.setHolder(self, of: id)
+        }
+        if !tabs.isEmpty { parked[workspaceID] = ParkedTabs(tabs: tabs, selectedID: selectedTabID, split: split) }
+        split = nil
+        saveWorkspaces()
+        workspaceID = id
+        lastBackgroundTab = nil
+
+        if let ready = parked.removeValue(forKey: id), !ready.tabs.isEmpty {
+            tabs = ready.tabs
+            let selected = ready.tabs.first { $0.id == ready.selectedID } ?? ready.tabs[0]
+            selectedTabID = selected.id
+            // A tab of the split may have closed itself in the meantime.
+            if let pair = ready.split, pair.contains(selected.id),
+               tabs.contains(where: { $0.id == pair.other(than: selected.id) }) { split = pair }
+        } else {
+            tabs = []
+            selectedTabID = nil
+            if let saved, !saved.tabs.isEmpty { restore(saved) } else { newTab() }
+        }
+    }
+
+    /// Makes a workspace and shows it: with the current tabs, or with a new one.
+    func newWorkspace(name: String, symbol: String, movingTabs: Bool = false) {
+        guard !isPrivate else { return }
+        let moved = movingTabs ? tabs : []
+        let workspace = WorkspaceStore.shared.add(name: name, symbol: symbol)
+        if movingTabs {
+            // The tabs come along as they are, and the place they were in starts over.
+            WorkspaceStore.shared.setHolder(self, of: workspace.id)
+            parked[workspace.id] = ParkedTabs(tabs: moved, selectedID: selectedTabID)
+            split = nil
+            tabs = []
+        }
+        open(workspace: workspace.id)
+    }
+
+    /// Selects a tab, switching to its workspace first when that isn't on screen.
+    func reveal(_ tab: BrowserTab) {
+        if let id = parked.first(where: { $0.value.tabs.contains { $0 === tab } })?.key { open(workspace: id) }
+        if tabs.contains(where: { $0 === tab }) { select(tab) }
+    }
+
+    /// Moves a tab to another workspace, or to the window's own tabs for nil.
+    func move(_ tab: BrowserTab, toWorkspace id: Workspace.ID?) {
+        guard id != workspaceID, !isPrivate, tabs.contains(where: { $0 === tab }) else { return }
+        let holder = id.map { WorkspaceStore.shared.holder(of: $0) } ?? self
+        guard holder === self || tab.savedTab != nil else { return }
+        if tabs.count == 1 { newTab() }
+        takeOut(tab)
+        tab.isPinned = false
+        if holder === self {
+            // Still loaded, so the page moves as it is.
+            parked[id, default: ParkedTabs(tabs: [])].tabs.append(tab)
+        } else if let id, let saved = tab.savedTab {
+            if let holder { holder.adopt(saved, into: id) } else { WorkspaceStore.shared.add(saved, to: id) }
+            tab.close()
+        }
+        saveWorkspaces()
+    }
+
+    /// Takes in a tab another window moved to a workspace this one holds.
+    private func adopt(_ saved: SavedTab, into id: Workspace.ID) {
+        let tab = makeTab()
+        tab.restore(saved)
+        connect(tab)
+        if id == workspaceID { tabs.append(tab) } else { parked[id, default: ParkedTabs(tabs: [])].tabs.append(tab) }
+        saveWorkspaces()
+    }
+
+    /// Records the tabs of every workspace the window holds.
+    func saveWorkspaces() {
+        for id in heldWorkspaces {
+            let set = id == workspaceID ? ParkedTabs(tabs: tabs, selectedID: selectedTabID) : parked[id]
+            guard let set else { continue }
+            let saved = set.saved
+            WorkspaceStore.shared.update(id, tabs: saved.tabs, selectedIndex: saved.selectedIndex)
+        }
+    }
+
+    /// Lets another window have a workspace that isn't on screen here.
+    private func release(workspace id: Workspace.ID) {
+        saveWorkspaces()
+        parked.removeValue(forKey: id)?.tabs.forEach { $0.close() }
+    }
+
+    /// Forgets a workspace that is being deleted.
+    func discard(workspace id: Workspace.ID) {
+        if workspaceID == id { open(workspace: nil) }
+        parked.removeValue(forKey: id)?.tabs.forEach { $0.close() }
+    }
+
     // MARK: - Recently closed
 
     /// Adds a tab to the recently closed list. Also called for every tab when a window closes.
@@ -276,11 +463,13 @@ final class TabStore: ObservableObject {
     /// Called when something a saved session records may have changed.
     var onSessionChange: (@MainActor () -> Void)?
 
-    /// The window's tabs for the next launch, or nil when none are worth reopening.
+    /// The window's own tabs for the next launch, and the workspace it shows, or nil when there
+    /// is nothing worth reopening. The tabs of workspaces are saved with them.
     var savedWindow: SavedWindow? {
-        let saved = tabs.compactMap { tab in tab.savedTab.map { (id: tab.id, tab: $0) } }
-        guard !saved.isEmpty else { return nil }
-        return SavedWindow(tabs: saved.map(\.tab), selectedIndex: saved.firstIndex { $0.id == selectedTabID } ?? 0)
+        let own = workspaceID == nil ? ParkedTabs(tabs: tabs, selectedID: selectedTabID) : parked[nil]
+        var saved = own?.saved ?? SavedWindow(tabs: [], selectedIndex: 0)
+        saved.workspace = workspaceID
+        return saved.tabs.isEmpty && workspaceID == nil ? nil : saved
     }
 
     private func restore(_ saved: SavedWindow) {
@@ -331,7 +520,7 @@ final class TabStore: ObservableObject {
         if isPrivate {
             tab.privateZoom = privateZoom
             tab.onPrivateZoomChange = { [weak self] in
-                self?.tabs.forEach { $0.applyZoom(SettingsStore.shared.values) }
+                self?.allTabs.forEach { $0.applyZoom(SettingsStore.shared.values) }
             }
         }
         #if os(macOS)
@@ -366,6 +555,38 @@ final class TabStore: ObservableObject {
         // Present as Safari so sites serve their full desktop experience.
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         return configuration
+    }
+}
+
+/// Two tabs side by side.
+struct SplitView: Equatable {
+    private(set) var leading: BrowserTab.ID
+    private(set) var trailing: BrowserTab.ID
+
+    init(leading: BrowserTab.ID, trailing: BrowserTab.ID) {
+        (self.leading, self.trailing) = (leading, trailing)
+    }
+
+    func contains(_ id: BrowserTab.ID) -> Bool { id == leading || id == trailing }
+    func other(than id: BrowserTab.ID) -> BrowserTab.ID { id == leading ? trailing : leading }
+
+    mutating func replace(_ old: BrowserTab.ID, with new: BrowserTab.ID) {
+        if leading == old { leading = new } else { trailing = new }
+    }
+
+    mutating func swap() { (leading, trailing) = (trailing, leading) }
+}
+
+/// The tabs of a workspace that isn't on screen.
+@MainActor
+private struct ParkedTabs {
+    var tabs: [BrowserTab]
+    var selectedID: BrowserTab.ID?
+    var split: SplitView?
+
+    var saved: SavedWindow {
+        let saved = tabs.compactMap { tab in tab.savedTab.map { (id: tab.id, tab: $0) } }
+        return SavedWindow(tabs: saved.map(\.tab), selectedIndex: saved.firstIndex { $0.id == selectedID } ?? 0)
     }
 }
 

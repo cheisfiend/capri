@@ -136,6 +136,8 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     /// Page zoom per site, for sites not at 100%.
     var siteZoom: [String: Double] = [:]
 
+    var readerStyle = ReaderStyle()
+
     // Advanced
     var javaScriptEnabled = true
     var webInspectorEnabled = false
@@ -164,6 +166,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         sitePermissions = (try? c.decodeIfPresent([String: [PermissionKind: PermissionDecision]].self, forKey: .sitePermissions)) ?? d.sitePermissions
         allowNotifications = (try? c.decodeIfPresent(Bool.self, forKey: .allowNotifications)) ?? d.allowNotifications
         siteZoom = (try? c.decodeIfPresent([String: Double].self, forKey: .siteZoom)) ?? d.siteZoom
+        readerStyle = (try? c.decodeIfPresent(ReaderStyle.self, forKey: .readerStyle)) ?? d.readerStyle
         javaScriptEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .javaScriptEnabled)) ?? d.javaScriptEnabled
         webInspectorEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .webInspectorEnabled)) ?? d.webInspectorEnabled
     }

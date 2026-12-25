@@ -134,7 +134,7 @@ private struct PrivacySettings: View {
             } header: {
                 Text("Website Data")
             } footer: {
-                Text("Removing website data signs you out of websites. Bookmarks and settings are kept.")
+                Text("Removing website data signs you out of websites. Bookmarks, workspaces and settings are kept.")
             }
             .disabled(working)
         }
@@ -155,7 +155,7 @@ private struct PrivacySettings: View {
                 run { await BrowsingData.eraseAll() }
             }
         } message: {
-            Text("This erases your history, recently closed tabs, saved site icons, and all cookies, caches and website storage. Bookmarks and settings are kept. It can't be undone.")
+            Text("This erases your history, recently closed tabs, saved site icons, and all cookies, caches and website storage. Bookmarks, workspaces and settings are kept. It can't be undone.")
         }
     }
 

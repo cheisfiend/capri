@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import WebKit
 
@@ -13,6 +14,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let isPrivate: Bool
     /// Find in page (⌘F).
     let find: FindInPage
+    /// Reader Mode (⇧⌘R).
+    let reader: ReaderMode
 
     @Published private(set) var title: String = "" { didSet { if title != oldValue { onSessionChange?() } } }
     @Published private(set) var url: URL? { didSet { if url != oldValue { onSessionChange?() } } }
@@ -114,6 +117,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private var observations: [NSKeyValueObservation] = []
     private var audioObserver: AnyObject?
+    private var readerObserver: AnyCancellable?
     private var iconURLs: [URL] = []
     private var iconTask: Task<Void, Never>?
 
@@ -139,6 +143,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView = Self.makeWebView(configuration)
         self.isPrivate = isPrivate
         find = FindInPage(webView: webView)
+        reader = ReaderMode(page: webView)
         super.init()
 
         webView.allowsBackForwardNavigationGestures = true
@@ -150,7 +155,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         apply(SettingsStore.shared.values)
 
         observeWebView()
+        readerObserver = reader.$webView.dropFirst().sink { [weak self] article in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.find.close()
+                self.find.webView = article ?? self.webView
+            }
+        }
         audioObserver = webView.observeAudio { [weak self] in self?.isPlayingAudio = $0 }
+
+        reader.onOpen = { [weak self] url, inNewTab in
+            if inNewTab { self?.store?.newTab(url: url, select: false) } else { self?.load(url) }
+        }
 
         if let url {
             load(url)
@@ -269,6 +285,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowInspection(settings.webInspectorEnabled)
         applyZoom(settings)
         applyRuleLists(for: committedURL, settings)
+        reader.apply(settings.readerStyle)
     }
 
     /// Attaches the rule lists, or takes them off where the user turned blocking off for a site.
@@ -278,9 +295,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let lists = blocks ? ruleLists : []
         guard !lists.elementsEqual(attachedLists, by: ===) else { return }
         attachedLists = lists
+        reader.ruleLists = lists
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
         lists.forEach(controller.add)
+    }
+
+    // MARK: - Reader Mode
+
+    /// What is on screen: the article in Reader Mode, else the page.
+    var visibleWebView: WKWebView { reader.webView ?? webView }
+
+    /// Shows the page's article on its own, or goes back to the page. False when there is none.
+    func toggleReader() async -> Bool {
+        guard !reader.isActive else {
+            reader.close()
+            return true
+        }
+        return await reader.open(style: SettingsStore.shared.values.readerStyle)
     }
 
     // MARK: - Zoom and sound
@@ -293,9 +325,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether the page can be zoomed. Only sites have a zoom, which is remembered for them.
     var canZoom: Bool { isShowingWebPage && zoomHost != nil }
 
-    func zoomIn() { setZoom(PageZoom.level(above: zoom)) }
-    func zoomOut() { setZoom(PageZoom.level(below: zoom)) }
-    func resetZoom() { setZoom(1) }
+    var canZoomIn: Bool { canZoom && (reader.isActive ? style.size != ReaderStyle.sizes.last : zoom != PageZoom.levels.last) }
+    var canZoomOut: Bool { canZoom && (reader.isActive ? style.size != ReaderStyle.sizes.first : zoom != PageZoom.levels.first) }
+    var canResetZoom: Bool { canZoom && (reader.isActive ? style.size != ReaderStyle().size : zoom != 1) }
+
+    /// In Reader Mode zooming changes the size of the text.
+    private var style: ReaderStyle {
+        get { SettingsStore.shared.values.readerStyle }
+        set { SettingsStore.shared.values.readerStyle = newValue }
+    }
+
+    func zoomIn() { if reader.isActive { style.makeLarger() } else { setZoom(PageZoom.level(above: zoom)) } }
+    func zoomOut() { if reader.isActive { style.makeSmaller() } else { setZoom(PageZoom.level(below: zoom)) } }
+    func resetZoom() { if reader.isActive { style.size = ReaderStyle().size } else { setZoom(1) } }
 
     private func setZoom(_ level: Double) {
         guard canZoom, let host = zoomHost else { return }
@@ -658,6 +700,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         committedURL = webView.url
         blocked.reset()
+        reader.reset()
         applyZoom(SettingsStore.shared.values)
         pendingUpgrade = nil
         currentVisit = nil
@@ -671,6 +714,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshFavicon()
         recordVisit()
+        Task { await reader.check() }
     }
 
     private func recordVisit() {
@@ -693,6 +737,7 @@ extension BrowserTab: WKNavigationDelegate {
             currentVisit = (visit.id, url)
             return
         }
+        reader.reset()
         // The title still belongs to the previous page, and usually changes a moment later.
         let id = HistoryStore.shared.recordVisit(url: url, title: "")
         currentVisit = (id, url)
@@ -700,6 +745,7 @@ extension BrowserTab: WKNavigationDelegate {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let self, self.currentVisit?.id == id else { return }
+            Task { await self.reader.check() }
             HistoryStore.shared.updateTitle(self.title, for: id)
         }
     }

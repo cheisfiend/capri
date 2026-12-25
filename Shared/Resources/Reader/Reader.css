@@ -1,0 +1,28 @@
+/* Reader Mode's page. The theme, text size and typeface are set on <html> by ReaderPage. */
+:root { color-scheme: light; --page: #fbfbfd; --text: #1d1d1f; --quiet: #6e6e73; --line: #d9d9de; --link: #0a62c9; --shade: #f0f0f3; }
+:root[data-theme="sepia"] { --page: #f7efe0; --text: #41331f; --quiet: #83715a; --line: #e0d2b8; --link: #8f4a12; --shade: #efe4ce; }
+:root[data-theme="dark"] { color-scheme: dark; --page: #1b1c1f; --text: #dcdce0; --quiet: #98989f; --line: #37383d; --link: #7cb4ff; --shade: #26272b; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] { color-scheme: dark; --page: #1b1c1f; --text: #dcdce0; --quiet: #98989f; --line: #37383d; --link: #7cb4ff; --shade: #26272b; }
+}
+html { background: var(--page); color: var(--text); -webkit-text-size-adjust: none; transition: background .2s, color .2s; }
+body { margin: 0 auto; padding: 88px 32px 120px; max-width: 36em; font: 1em/1.62 "New York", ui-serif, Georgia, serif; font-kerning: normal; text-rendering: optimizeLegibility; overflow-wrap: break-word; hanging-punctuation: first; }
+:root[data-typeface="sans"] body { font-family: -apple-system, system-ui, sans-serif; line-height: 1.55; }
+header { margin-bottom: 2.4em; padding-bottom: 1.4em; border-bottom: 1px solid var(--line); }
+header h1 { margin: .35em 0 .5em; font-size: 2em; line-height: 1.16; letter-spacing: -.012em; text-wrap: balance; }
+header p { margin: 0; color: var(--quiet); font: .8em/1.5 -apple-system, system-ui, sans-serif; }
+p, ul, ol, dl, blockquote, pre, figure, table { margin: 0 0 1.15em; }
+h2, h3, h4, h5, h6 { margin: 1.9em 0 .55em; line-height: 1.25; text-wrap: balance; }
+h2 { font-size: 1.4em; } h3 { font-size: 1.18em; } h4, h5, h6 { font-size: 1em; }
+a { color: var(--link); text-decoration-thickness: .06em; text-underline-offset: .16em; }
+img { display: block; max-width: 100%; height: auto; margin: 1.6em auto; border-radius: 8px; }
+figure img { margin-bottom: .6em; }
+figcaption, caption { color: var(--quiet); font: .8em/1.45 -apple-system, system-ui, sans-serif; }
+blockquote { margin-inline: 0; padding-inline-start: 1.1em; border-inline-start: 3px solid var(--line); color: var(--quiet); }
+pre, code, kbd, samp { font-family: ui-monospace, Menlo, monospace; font-size: .86em; }
+pre { padding: 1em; overflow-x: auto; background: var(--shade); border-radius: 8px; line-height: 1.5; }
+:not(pre) > code { padding: .12em .35em; background: var(--shade); border-radius: 4px; }
+table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .9em; }
+th, td { padding: .5em .8em; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+hr { margin: 2.4em 0; border: 0; border-top: 1px solid var(--line); }
+@media print { body { padding: 0; max-width: none; } html { background: none; color: #000; } }

@@ -27,6 +27,8 @@ struct SavedWindow: Codable, Equatable, Sendable {
     var selectedIndex: Int
     /// The window's place on screen, in a form the platform understands.
     var frame: String?
+    /// The workspace the window showed instead of its own tabs.
+    var workspace: Workspace.ID?
 
     /// Only the pinned tabs, or nil when there are none.
     var pinnedOnly: SavedWindow? {

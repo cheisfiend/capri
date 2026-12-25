@@ -65,17 +65,14 @@ struct VisualEffectBackground: NSViewRepresentable {
 }
 
 /// Shows the window's real close, minimize and zoom buttons only while the side panel
-/// is open, sitting inside the panel's header.
+/// is open, sitting inside the panel's header and sliding in and out with it.
 ///
-/// macOS will not let the buttons be moved or slid around, so the panel is laid out
-/// around them instead. An empty unified toolbar makes the title bar taller, which
-/// moves the buttons down and in to where the panel's header row is. The toolbar is
-/// only attached while the panel shows, so when it hides the top of the page takes
-/// clicks again. The buttons fade with the panel rather than slide with it.
+/// macOS decides where the buttons are, so the panel is laid out around them. An empty
+/// unified toolbar makes the title bar taller, which moves the buttons down and in to
+/// where the panel's header row is. The toolbar is only attached while the panel shows,
+/// so when it hides the top of the page takes clicks again.
 @MainActor
 final class NativeTrafficLights {
-
-    static let fadeDuration: TimeInterval = 0.18
 
     private weak var window: NSWindow?
     private let toolbar: NSToolbar = {
@@ -126,39 +123,84 @@ final class NativeTrafficLights {
             .compactMap { window?.standardWindowButton($0) }
     }
 
-    func setVisible(_ visible: Bool, animated: Bool = true) {
+    /// Shows or hides the buttons with the panel. With `slides` off they fade where they are.
+    func setVisible(_ visible: Bool, animated: Bool = true, slides: Bool = true) {
         guard let window else { return }
         pendingHide?.cancel()
         pendingHide = nil
         isVisible = visible
         // The panel's visibility is applied again when the window leaves full screen.
         guard !window.styleMask.contains(.fullScreen) else { return showButtonsInFullScreen() }
-        let duration = animated ? Self.fadeDuration : 0
 
+        // Where the buttons are on screen right now, in case they turn around halfway.
+        let places = buttons.map(Place.init)
         if visible {
-            // Attach the toolbar while the buttons are still transparent, so the
-            // move to their new spot is never seen.
+            // Attach the toolbar first, so the jump to their new spot is never seen.
             if window.toolbar == nil { window.toolbar = toolbar }
             buttons.forEach { $0.isHidden = false }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = duration
-                buttons.forEach { $0.animator().alphaValue = 1 }
-            }
-        } else {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = duration
-                buttons.forEach { $0.animator().alphaValue = 0 }
-            }
-            // Once faded, take the buttons and the tall title bar away, so neither
-            // keeps taking clicks over the page.
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, let window = self.window else { return }
-                self.buttons.forEach { $0.isHidden = true }
-                window.toolbar = nil
-            }
+        }
+        buttons.forEach { $0.alphaValue = visible ? 1 : 0 }
+        guard animated else {
+            buttons.forEach { $0.layer?.removeAnimation(forKey: Self.animationKey) }
+            if !visible { putAway() }
+            return
+        }
+
+        let duration = zip(buttons, places).map { button, place in
+            animate(button, from: place, visible: visible, slides: slides)
+        }.max() ?? 0
+        if !visible {
+            // Once gone, take the buttons and the tall title bar away, so neither keeps
+            // taking clicks over the page.
+            let work = DispatchWorkItem { [weak self] in self?.putAway() }
             pendingHide = work
             DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
         }
+    }
+
+    private static let animationKey = "CapriPanelSlide"
+
+    /// What the screen shows of a button, which can differ from its view while it animates.
+    private struct Place {
+        var offset: CGFloat = -PanelLayout.hiddenOffset
+        var opacity: Float = 0
+
+        @MainActor init(_ button: NSButton) {
+            guard !button.isHidden, let shown = button.layer?.presentation(),
+                  let offset = shown.value(forKeyPath: "transform.translation.x") as? CGFloat else { return }
+            (self.offset, opacity) = (offset, shown.opacity)
+        }
+    }
+
+    /// Moves a button's picture with the same spring as the panel, and returns how long it takes.
+    ///
+    /// Only the layer moves. The button itself stays where macOS wants it, so nothing puts it
+    /// back halfway, and hovering, clicking and accessibility work as they always do.
+    private func animate(_ button: NSButton, from place: Place, visible: Bool, slides: Bool) -> TimeInterval {
+        guard let layer = button.layer else { return 0 }
+        func spring(_ keyPath: String, from: Any, to: Any) -> CASpringAnimation {
+            let spring = CASpringAnimation(keyPath: keyPath)
+            let frequency = 2 * Double.pi / SidePanelController.slideResponse
+            spring.mass = 1
+            spring.stiffness = frequency * frequency
+            spring.damping = 2 * SidePanelController.slideDamping * frequency
+            (spring.fromValue, spring.toValue) = (from, to)
+            spring.duration = spring.settlingDuration
+            return spring
+        }
+        let group = CAAnimationGroup()
+        group.animations = [spring("opacity", from: place.opacity, to: visible ? 1 : 0)]
+        if slides {
+            group.animations?.append(spring("transform.translation.x", from: place.offset, to: visible ? 0 : -PanelLayout.hiddenOffset))
+        }
+        group.duration = SidePanelController.slideResponse * 1.6
+        layer.add(group, forKey: Self.animationKey)
+        return group.duration
+    }
+
+    private func putAway() {
+        buttons.forEach { $0.isHidden = true }
+        window?.toolbar = nil
     }
 
     /// In full screen the buttons belong to the bar that slides down from the top of the
@@ -169,6 +211,7 @@ final class NativeTrafficLights {
         buttons.forEach {
             $0.isHidden = false
             $0.alphaValue = 1
+            $0.layer?.removeAnimation(forKey: Self.animationKey)
         }
     }
 

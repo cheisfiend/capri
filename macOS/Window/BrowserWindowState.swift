@@ -82,16 +82,21 @@ final class BrowserWindowState: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+        tabs.onBringForward = { [weak self] in
+            NSApp.activate()
+            self?.window?.makeKeyAndOrderFront(nil)
+        }
         tabs.onCloseLastTab = { [weak self] in self?.window?.close() }
 
         // Menu items such as Find and Reload depend on what the selected tab shows.
         tabs.$selectedTabID
             .map { [weak tabs] id -> AnyPublisher<Void, Never> in
                 guard let tab = tabs?.tabs.first(where: { $0.id == id }) else { return Empty().eraseToAnyPublisher() }
-                return Publishers.Merge6(
+                return Publishers.Merge7(
                     tab.$url.removeDuplicates().map { _ in }, tab.$committedURL.removeDuplicates().map { _ in },
                     tab.$internalPage.removeDuplicates().map { _ in }, tab.$loadError.removeDuplicates().map { _ in },
-                    tab.$zoom.removeDuplicates().map { _ in }, tab.$isMuted.removeDuplicates().map { _ in }
+                    tab.$zoom.removeDuplicates().map { _ in }, tab.$isMuted.removeDuplicates().map { _ in },
+                    tab.reader.objectWillChange
                 ).eraseToAnyPublisher()
             }
             .switchToLatest()
@@ -103,8 +108,8 @@ final class BrowserWindowState: ObservableObject {
             .sink { [weak self] note in
                 MainActor.assumeIsolated {
                     guard let self, let tab = note.object as? BrowserTab,
-                          self.tabs.tabs.contains(where: { $0 === tab }) else { return }
-                    self.tabs.select(tab)
+                          self.tabs.allTabs.contains(where: { $0 === tab }) else { return }
+                    self.tabs.reveal(tab)
                     NSApp.activate()
                     self.window?.makeKeyAndOrderFront(nil)
                 }
@@ -115,7 +120,9 @@ final class BrowserWindowState: ObservableObject {
     /// Includes this window in the session saved for the next launch.
     private func joinSession() {
         SessionStore.shared.register(self) { [weak self] in
-            guard let self, var saved = self.tabs.savedWindow else { return nil }
+            guard let self else { return nil }
+            self.tabs.saveWorkspaces()
+            guard var saved = self.tabs.savedWindow else { return nil }
             if let window = self.window, !window.styleMask.contains(.fullScreen) { saved.frame = window.frameDescriptor }
             return saved
         }
@@ -182,7 +189,7 @@ final class BrowserWindowState: ObservableObject {
     /// Collects the pages the address field can suggest. Private windows only offer bookmarks
     /// and their own tabs, so nothing from the history shows up on screen there.
     func gatherSuggestions(for suggester: AddressSuggester) {
-        let open = tabs.tabs.filter { $0.id != tabs.selectedTabID }.compactMap { tab in
+        let open = tabs.allTabs.filter { $0.id != tabs.selectedTabID }.compactMap { tab in
             tab.url.map { SuggestionIndex.Tab(id: tab.id, title: tab.title, url: $0) }
         }
         suggester.begin(tabs: open, bookmarks: BookmarkStore.shared.allBookmarks,
@@ -195,11 +202,12 @@ final class BrowserWindowState: ObservableObject {
             selectedTab?.load(userInput: text)
             return
         }
-        if case .tab(let id) = suggestion.source, let tab = tabs.tabs.first(where: { $0.id == id }) {
+        if case .tab(let id) = suggestion.source, let tab = tabs.allTabs.first(where: { $0.id == id }) {
             let previous = selectedTab
-            tabs.select(tab)
             // An empty tab opened only to get here has done its job.
-            if let previous, previous.isBlank { tabs.close(previous) }
+            let isDone = previous?.isBlank == true && tabs.tabs.contains { $0 === tab }
+            tabs.reveal(tab)
+            if isDone, let previous { tabs.close(previous) }
         } else {
             selectedTab?.load(suggestion.url)
         }
@@ -207,13 +215,27 @@ final class BrowserWindowState: ObservableObject {
 
     // MARK: - Overlays
 
-    @Published var isSearchingTabs = false
+    enum Overlay { case tabs, palette }
+
+    /// The search field floating over the page, if any.
+    @Published var overlay: Overlay?
+
+    func togglePalette() { overlay = overlay == .palette ? nil : .palette }
+
+    /// Goes to a page picked in the command palette: its open tab, else a tab for it.
+    func openFromPalette(_ suggestion: AddressSuggestion) {
+        if case .tab = suggestion.source { open(suggestion, typed: "") } else { openFromMenu(suggestion.url) }
+    }
+
+    func openFromPalette(typed text: String) {
+        (selectedTab?.isBlank == true ? selectedTab : tabs.newTab())?.load(userInput: text)
+    }
 
     /// A short confirmation at the top of the page, such as "Address Copied".
     @Published private(set) var notice: String?
     private var noticeTask: Task<Void, Never>?
 
-    private func show(notice text: String) {
+    func show(notice text: String) {
         notice = text
         if let window {
             NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
@@ -231,6 +253,66 @@ final class BrowserWindowState: ObservableObject {
         guard let url = selectedTab?.displayURL else { return }
         NSPasteboard.general.copy(url)
         show(notice: "Address Copied")
+    }
+
+    // MARK: - Workspaces
+
+    /// The workspace sheet on screen, if any.
+    @Published var workspaceDraft: WorkspaceDraft?
+
+    func open(workspace id: Workspace.ID?) {
+        tabs.open(workspace: id)
+        if selectedTab?.isBlank == true { focusAddress() } else { focusWebView() }
+    }
+
+    /// Opens a workspace by its place in the switcher, where the window's own tabs come first.
+    func openWorkspace(at index: Int) {
+        let all = [nil] + WorkspaceStore.shared.workspaces.map { Optional($0.id) }
+        if all.indices.contains(index) { open(workspace: all[index]) }
+    }
+
+    func openWorkspace(after offset: Int) {
+        let all = [nil] + WorkspaceStore.shared.workspaces.map { Optional($0.id) }
+        let current = all.firstIndex(of: tabs.workspaceID) ?? 0
+        open(workspace: all[(current + offset + all.count) % all.count])
+    }
+
+    func save(_ draft: WorkspaceDraft) {
+        if let id = draft.workspaceID {
+            WorkspaceStore.shared.edit(id, name: draft.name, symbol: draft.symbol)
+        } else {
+            tabs.newWorkspace(name: draft.name, symbol: draft.symbol, movingTabs: draft.movesTabs)
+            if selectedTab?.isBlank == true { focusAddress() }
+        }
+    }
+
+    // MARK: - Split view
+
+    /// How much of the width the first pane takes.
+    @Published var splitFraction = 0.5
+
+    func toggleSplit() {
+        if tabs.split != nil {
+            tabs.closeSplit()
+        } else {
+            splitFraction = 0.5
+            tabs.openSplit()
+            if selectedTab?.isBlank == true { focusAddress() }
+        }
+    }
+
+    func selectOtherPane() {
+        tabs.selectOtherPane()
+        focusWebView()
+    }
+
+    // MARK: - Reader Mode
+
+    func toggleReader() {
+        guard isShowingWebPage, let tab = selectedTab else { return }
+        Task {
+            if await !tab.toggleReader() { show(notice: "No Article on This Page") }
+        }
     }
 
     // MARK: - Developer tools
@@ -310,7 +392,7 @@ final class BrowserWindowState: ObservableObject {
     }
 
     func printPage() {
-        guard isShowingWebPage, let window, let webView = selectedTab?.webView else { return }
+        guard isShowingWebPage, let window, let webView = selectedTab?.visibleWebView else { return }
         let operation = webView.printOperation(with: .shared)
         operation.jobTitle = selectedTab?.displayTitle
         // WebKit's print view starts with no size, and prints nothing until it has one.
@@ -324,7 +406,7 @@ final class BrowserWindowState: ObservableObject {
 
     /// Gives keyboard focus back to the page, e.g. after leaving the address field.
     func focusWebView() {
-        guard let webView = selectedTab?.webView else { return }
+        guard let webView = selectedTab?.visibleWebView else { return }
         webView.window?.makeFirstResponder(webView)
     }
 }

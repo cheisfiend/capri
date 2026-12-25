@@ -14,6 +14,9 @@ It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so
 - **Floating side panel:** a side panel that floats over the page and shows or hides itself automatically based on where your mouse is.
 - **Design first:** the interface gets out of the way so the web page is the focus.
 - **Made for every day:** suggestions as you type, pinned tabs, tab search, zoom remembered per site and one-click mute.
+- **Everything a keystroke away:** a command palette for tabs, bookmarks, history and commands.
+- **Room to work:** workspaces for separate sets of tabs, and two pages side by side.
+- **Reader Mode:** articles on their own, with clean typography in light, sepia or dark.
 - **Picks up where you left off:** windows and tabs come back when you open Capri again.
 - **History and bookmarks:** menus with site icons, a searchable History page, and a Bookmarks page with folders, subfolders and tags.
 - **Private by default:** tracker and ad blocking with EasyList and EasyPrivacy, Global Privacy Control, HTTPS-Only mode and private windows.
@@ -52,6 +55,10 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 - **Pin the panel:** click the sidebar button in the panel, or press **⌘\\**, to dock it so the page makes room for it. Do it again to go back to auto-hide.
 - **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection, the certificate and how much was blocked on the page, and pauses blocking for a site that doesn't work with it. A crossed-out shield in the field marks such a site. As you type, matching open tabs, bookmarks and pages from your history appear under the field: choose one with the arrow keys or Tab and press Return. Nothing you type is sent anywhere until you do. Private windows suggest only their own tabs and your bookmarks.
 - **Tabs:** drag a tab to reorder it. Drop it on the pinned tabs at the top of the panel, or choose **Pin Tab** in its menu, to pin it as just its icon. Pinned tabs come back at every launch, and ⌘W leaves them open. ⇧⌘A searches the open tabs. A speaker shows which tab is playing sound; click it to mute the tab.
+- **Command palette:** ⌘K opens one field that finds open tabs in every workspace, bookmarks, pages from your history and commands. Arrow keys and Return choose. Private windows leave history out.
+- **Workspaces:** choose **New Workspace…** in the Workspaces menu or the palette. Switch from the row of icons at the foot of the side panel, or with ⌃1 to ⌃9; the first is always the window's own tabs. Pages stay loaded while another workspace is on screen. A workspace is open in one window at a time, and is kept, like a bookmark, until you delete it, also when history is cleared. Move a tab to another one from its menu.
+- **Split view:** ⇧⌘\\ opens a second pane; the next page or tab you choose opens there. Click a pane to work in it. Drag the divider to resize the panes, or double-click it to make them equal.
+- **Reader Mode:** a page icon in the address field shows that the page has an article. ⇧⌘R opens it on its own. The button in the corner sets the theme, typeface and text size, and ⌘+ and ⌘- change the size too. Scripts never run in it.
 - **Zoom:** ⌘+ and ⌘- change the size of a website, and Capri remembers it for the site. The address field shows the size when it isn't 100%; click it, or press ⌘0, to go back.
 - **Context menus:** open a link in a new tab or a private window, copy it, save an image to Downloads or somewhere else, or inspect an element.
 - **For developers:** ⌥⌘I opens Web Inspector and ⌥⌘U shows the page's source.
@@ -85,6 +92,12 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 | ⌘L | Focus the address field |
 | ⇧⌘C | Copy the page's address |
 | ⇧⌘A | Search open tabs |
+| ⌘K | Command palette |
+| ⇧⌘R | Reader Mode |
+| ⇧⌘\\ | Open or close the split view |
+| ⌥⌘\\ / ⌃⌘\\ | Swap the panes / go to the other pane |
+| ⌃1 to ⌃9 | Go to a workspace (⌃1 is the window's own tabs) |
+| ⌃⌘← / ⌃⌘→ | Previous / next workspace |
 | ⌘R | Reload |
 | ⌘+ / ⌘- / ⌘0 | Zoom in / out / actual size |
 | ⌘F | Find in page |
@@ -127,6 +140,8 @@ WebKit has no public way to tell that a page is playing sound, to mute it, to op
 
 ### Known limits
 
+- macOS can use ⌃1 to ⌃9 for switching desktops. If you turned that on in System Settings, those keys go to macOS and not to Capri's workspaces.
+- Reader Mode only sees what is on the page: parts of an article behind a sign-in or on a next page aren't included.
 - Websites can ask for your location on macOS 27 and later only (the WebKit API is new there).
 - WKWebView has no public Web Notifications API, so Capri provides `window.Notification` with a small page script and posts notifications through macOS. Notification actions, images and the Push API aren't supported.
 - The downloads list is kept until Capri quits; the files stay.
@@ -143,6 +158,9 @@ Capri-Info.plist        Info.plist additions (web content security, web links fr
 Shared/                 Platform-independent code, ready for a future iOS app
   Models/BrowserTab     One tab: a WKWebView, its state, navigation and permission handling
   Models/TabStore       The ordered tabs of a window, the selection, closed tabs
+  Models/WorkspaceStore  Named sets of tabs, shared by all windows
+  Models/ReaderMode     Finding a page's article and showing it on its own
+  Models/PaletteCommand  A command in the palette, and how it matches
   Models/AddressSuggestions  What the address field suggests, and in which order
   Models/ClickedElement  What was under the pointer when a context menu opened
   Models/PageSource     The source of a page, as the server sent it
@@ -161,6 +179,7 @@ Shared/                 Platform-independent code, ready for a future iOS app
   Models/BlockedRequests  What was blocked on a page
   Models/WebNotifications  The Notification page script and system notifications
   Resources/BlockLists  EasyList and EasyPrivacy
+  Resources/Reader      Reader Mode's script and style
   Persistence/JSONFileStore  Saves data as JSON in Application Support
   Utilities/AddressResolver  Turns typed text into a URL or a search
   Utilities/PageZoom      Zoom steps, and zoom in private windows
@@ -169,7 +188,7 @@ Shared/                 Platform-independent code, ready for a future iOS app
 macOS/                  The macOS app
   CapriApp, CapriCommands    App entry point, menus and shortcuts
   Window/                    Panel show/hide logic, pointer tracking, window chrome, context menus, page source
-  Views/                     SwiftUI views: browser, side panel, tabs, address field, prompts
+  Views/                     SwiftUI views: browser, side panel, tabs, address field, palette, workspaces, Reader controls, prompts
   Views/Pages/               History, Bookmarks and error pages
   Settings/                  The Settings window
   Resources/                 App icon (AppIcon.icon, and PNGs for Xcode 16) and accent color
@@ -183,4 +202,4 @@ The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. It
 
 ## Status
 
-Early development: version 0.5.
+Early development: version 0.6.

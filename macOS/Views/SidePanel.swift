@@ -8,6 +8,8 @@ enum PanelLayout {
     static let padding: CGFloat = 10
     static let cornerRadius: CGFloat = 18
     static let headerHeight: CGFloat = 28
+    /// How far the panel moves to be out of sight, shadow included.
+    static let hiddenOffset: CGFloat = width + inset + 40
 }
 
 /// The floating panel: navigation controls, the address field and the tab list.
@@ -35,11 +37,15 @@ struct SidePanel: View {
                 .id(tab.id)
             }
 
+            WorkspaceTitle(tabs: state.tabs)
+
             SuggestionsOrTabs(suggester: suggester, open: { open($0, text: suggester.query) }) { tabList }
 
             DownloadsList(downloads: state.tabs.downloads)
 
             NewTabButton { state.newTab() }
+
+            WorkspaceSwitcher(state: state)
         }
         .padding(.horizontal, PanelLayout.padding)
         .padding(.bottom, PanelLayout.padding)
@@ -138,6 +144,24 @@ private struct SuggestionsOrTabs<Tabs: View>: View {
     }
 }
 
+/// The name of the workspace on screen, above its tabs.
+private struct WorkspaceTitle: View {
+    @ObservedObject var tabs: TabStore
+    @ObservedObject private var store = WorkspaceStore.shared
+
+    var body: some View {
+        if let id = tabs.workspaceID, let workspace = store[id] {
+            Text(workspace.name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.bottom, -4)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
 // MARK: - Navigation buttons
 
 private struct NavigationButtons: View {
@@ -186,6 +210,7 @@ struct PanelIconButton: View {
         .opacity(isEnabled ? 1 : 0.35)
         .onHover { isHovering = $0 }
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 

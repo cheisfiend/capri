@@ -74,16 +74,36 @@ struct CapriCommands: Commands {
 
             Divider()
 
+            Button("Command Palette…") { window?.togglePalette() }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(window == nil)
+
+            Button(window?.selectedTab?.reader.isActive == true ? "Close Reader Mode" : "Open Reader Mode") { window?.toggleReader() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(window?.isShowingWebPage != true)
+
+            Button(window?.tabs.split != nil ? "Close Split View" : "Open Split View") { window?.toggleSplit() }
+                .keyboardShortcut("\\", modifiers: [.command, .shift])
+                .disabled(window == nil)
+            Button("Swap Panes") { window?.tabs.swapSplit() }
+                .keyboardShortcut("\\", modifiers: [.command, .option])
+                .disabled(window?.tabs.split == nil)
+            Button("Go to Other Pane") { window?.selectOtherPane() }
+                .keyboardShortcut("\\", modifiers: [.command, .control])
+                .disabled(window?.tabs.split == nil)
+
+            Divider()
+
             let tab = window?.selectedTab
             Button("Actual Size") { tab?.resetZoom() }
                 .keyboardShortcut("0", modifiers: .command)
-                .disabled(tab?.canZoom != true || tab?.zoom == 1)
+                .disabled(tab?.canResetZoom != true)
             Button("Zoom In") { tab?.zoomIn() }
                 .keyboardShortcut("+", modifiers: .command)
-                .disabled(tab?.canZoom != true || tab?.zoom == PageZoom.levels.last)
+                .disabled(tab?.canZoomIn != true)
             Button("Zoom Out") { tab?.zoomOut() }
                 .keyboardShortcut("-", modifiers: .command)
-                .disabled(tab?.canZoom != true || tab?.zoom == PageZoom.levels.first)
+                .disabled(tab?.canZoomOut != true)
 
             Divider()
 
@@ -181,8 +201,10 @@ struct CapriCommands: Commands {
             }
         }
 
+        CommandMenu("Workspaces") { WorkspaceMenuItems(window: window) }
+
         CommandGroup(before: .windowList) {
-            Button("Search Tabs…") { window?.isSearchingTabs = true }
+            Button("Search Tabs…") { window?.overlay = .tabs }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(window == nil)
 
@@ -215,6 +237,58 @@ struct CapriCommands: Commands {
             }
 
             Divider()
+        }
+    }
+}
+
+/// The workspaces, with the window's own tabs first, as in the side panel's switcher.
+private struct WorkspaceMenuItems: View {
+    let window: BrowserWindowState?
+    @ObservedObject private var store = WorkspaceStore.shared
+
+    var body: some View {
+        let isAvailable = window.map { !$0.isPrivate } ?? false
+        let current = window?.tabs.workspaceID
+
+        Button("New Workspace…") { window?.workspaceDraft = WorkspaceDraft() }
+            .disabled(!isAvailable)
+        Button("Edit Workspace…") {
+            if let id = current, let workspace = store[id] { window?.workspaceDraft = WorkspaceDraft(workspace) }
+        }
+        .disabled(current == nil)
+        Button("Delete Workspace…") {
+            if let id = current, let workspace = store[id] { window?.confirmDelete(workspace) }
+        }
+        .disabled(current == nil)
+
+        Divider()
+
+        Button("Next Workspace") { window?.openWorkspace(after: 1) }
+            .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
+            .disabled(!isAvailable || store.workspaces.isEmpty)
+        Button("Previous Workspace") { window?.openWorkspace(after: -1) }
+            .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
+            .disabled(!isAvailable || store.workspaces.isEmpty)
+
+        if !store.workspaces.isEmpty {
+            Divider()
+            item(BrowserWindowState.ownTabsName, number: 1, isOn: isAvailable && current == nil)
+            ForEach(Array(store.workspaces.enumerated()), id: \.element.id) { index, workspace in
+                item(workspace.name, number: index + 2, isOn: current == workspace.id)
+            }
+            .disabled(!isAvailable)
+        }
+    }
+
+    @ViewBuilder
+    private func item(_ name: String, number: Int, isOn: Bool) -> some View {
+        let toggle = Toggle(name.truncated(to: CapriCommands.menuTitleLimit), isOn: Binding(
+            get: { isOn }, set: { _ in window?.openWorkspace(at: number - 1) }
+        ))
+        if number < 10 {
+            toggle.keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .control)
+        } else {
+            toggle
         }
     }
 }
