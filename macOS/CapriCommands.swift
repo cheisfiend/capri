@@ -18,7 +18,7 @@ struct CapriCommands: Commands {
             Button("New Window") { openWindow(id: CapriApp.windowID) }
                 .keyboardShortcut("n", modifiers: .command)
 
-            Button("New Private Window") { openWindow(id: "private") }
+            Button("New Private Window") { openWindow(id: CapriApp.privateWindowID) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
 
             Button("New Tab") { window?.newTab() }
@@ -45,6 +45,9 @@ struct CapriCommands: Commands {
 
         // Edit
         CommandGroup(after: .pasteboard) {
+            Button("Copy Current Address") { window?.copyCurrentURL() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(window?.selectedTab?.displayURL == nil)
             Divider()
             Menu("Find") {
                 Button("Find…") { window?.findInPage() }
@@ -68,6 +71,28 @@ struct CapriCommands: Commands {
             Button("Reload Page") { window?.reload() }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(window?.selectedTab?.url == nil)
+
+            Divider()
+
+            let tab = window?.selectedTab
+            Button("Actual Size") { tab?.resetZoom() }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(tab?.canZoom != true || tab?.zoom == 1)
+            Button("Zoom In") { tab?.zoomIn() }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(tab?.canZoom != true || tab?.zoom == PageZoom.levels.last)
+            Button("Zoom Out") { tab?.zoomOut() }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(tab?.canZoom != true || tab?.zoom == PageZoom.levels.first)
+
+            Divider()
+
+            Button("View Page Source") { window?.viewSource() }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(window?.isShowingWebPage != true)
+            Button("Show or Hide Web Inspector") { window?.toggleInspector() }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(window?.isShowingWebPage != true || tab?.webView.canToggleInspector != true)
 
             Divider()
         }
@@ -157,6 +182,20 @@ struct CapriCommands: Commands {
         }
 
         CommandGroup(before: .windowList) {
+            Button("Search Tabs…") { window?.isSearchingTabs = true }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(window == nil)
+
+            let tab = window?.selectedTab
+            Button(tab?.isPinned == true ? "Unpin Tab" : "Pin Tab") {
+                if let tab { window?.tabs.setPinned(!tab.isPinned, tab) }
+            }
+            .disabled(tab == nil)
+            Button(tab?.isMuted == true ? "Unmute Tab" : "Mute Tab") { tab?.toggleMuted() }
+                .disabled(tab?.canMute != true || tab?.isShowingWebPage != true)
+
+            Divider()
+
             Button("Show Next Tab") { window?.tabs.selectNext() }
                 .keyboardShortcut("]", modifiers: [.command, .shift])
                 .disabled(window == nil)

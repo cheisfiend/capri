@@ -14,6 +14,20 @@
 	</dict>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Capri saves the files you download here.</string>
+	<!-- A tab dragged within Capri. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.cheisfiend.capri.tab</string>
+			<key>UTTypeDescription</key>
+			<string>Capri tab</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Lets macOS offer Capri as a web browser, and send it links from other apps. -->
 	<key>CFBundleURLTypes</key>
 	<array>

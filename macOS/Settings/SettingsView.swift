@@ -375,7 +375,7 @@ private struct AdvancedSettings: View {
             Section {
                 Toggle("Allow Web Inspector", isOn: $store.values.webInspectorEnabled)
             } footer: {
-                Text("Adds Inspect Element to the page's context menu, for web developers.")
+                Text("Adds Inspect Element to the page's context menu, for web developers. ⌥⌘I opens the inspector, and turns this on.")
             }
         }
         .formStyle(.grouped)

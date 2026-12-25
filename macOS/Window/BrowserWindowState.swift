@@ -30,7 +30,12 @@ final class BrowserWindowState: ObservableObject {
 
     var isPrivate: Bool { tabs.isPrivate }
 
-    init(initialURL: URL? = nil, isPrivate: Bool = false) {
+    /// A link waiting for the private window that is about to open for it.
+    static var nextPrivateURL: URL?
+
+    init(isPrivate: Bool = false) {
+        var initialURL: URL?
+        if isPrivate { swap(&initialURL, &Self.nextPrivateURL) }
         // Private windows never take part in sessions.
         let saved = isPrivate ? nil : SessionStore.shared.takeNextWindow()
         restoredFrame = saved?.frame
@@ -83,9 +88,10 @@ final class BrowserWindowState: ObservableObject {
         tabs.$selectedTabID
             .map { [weak tabs] id -> AnyPublisher<Void, Never> in
                 guard let tab = tabs?.tabs.first(where: { $0.id == id }) else { return Empty().eraseToAnyPublisher() }
-                return Publishers.Merge4(
+                return Publishers.Merge6(
                     tab.$url.removeDuplicates().map { _ in }, tab.$committedURL.removeDuplicates().map { _ in },
-                    tab.$internalPage.removeDuplicates().map { _ in }, tab.$loadError.removeDuplicates().map { _ in }
+                    tab.$internalPage.removeDuplicates().map { _ in }, tab.$loadError.removeDuplicates().map { _ in },
+                    tab.$zoom.removeDuplicates().map { _ in }, tab.$isMuted.removeDuplicates().map { _ in }
                 ).eraseToAnyPublisher()
             }
             .switchToLatest()
@@ -130,7 +136,9 @@ final class BrowserWindowState: ObservableObject {
 
     func closeSelectedTab() {
         guard let tab = tabs.selectedTab else { return }
-        close(tab)
+        guard tab.isPinned else { return close(tab) }
+        // Pinned tabs are there to stay, so ⌘W leaves them open.
+        if let other = tabs.tabAfterPinned { tabs.select(other) } else { window?.close() }
     }
 
     /// Closes a tab, and the window with it when it was the only one.
@@ -167,6 +175,84 @@ final class BrowserWindowState: ObservableObject {
     func focusAddress() {
         panel.reveal()
         focusAddressRequests.send()
+    }
+
+    // MARK: - Address field
+
+    /// Collects the pages the address field can suggest. Private windows only offer bookmarks
+    /// and their own tabs, so nothing from the history shows up on screen there.
+    func gatherSuggestions(for suggester: AddressSuggester) {
+        let open = tabs.tabs.filter { $0.id != tabs.selectedTabID }.compactMap { tab in
+            tab.url.map { SuggestionIndex.Tab(id: tab.id, title: tab.title, url: $0) }
+        }
+        suggester.begin(tabs: open, bookmarks: BookmarkStore.shared.allBookmarks,
+                        history: isPrivate ? [] : HistoryStore.shared.entries)
+    }
+
+    /// Opens what was chosen in the address field: a suggestion, or the text as typed.
+    func open(_ suggestion: AddressSuggestion?, typed text: String) {
+        guard let suggestion else {
+            selectedTab?.load(userInput: text)
+            return
+        }
+        if case .tab(let id) = suggestion.source, let tab = tabs.tabs.first(where: { $0.id == id }) {
+            let previous = selectedTab
+            tabs.select(tab)
+            // An empty tab opened only to get here has done its job.
+            if let previous, previous.isBlank { tabs.close(previous) }
+        } else {
+            selectedTab?.load(suggestion.url)
+        }
+    }
+
+    // MARK: - Overlays
+
+    @Published var isSearchingTabs = false
+
+    /// A short confirmation at the top of the page, such as "Address Copied".
+    @Published private(set) var notice: String?
+    private var noticeTask: Task<Void, Never>?
+
+    private func show(notice text: String) {
+        notice = text
+        if let window {
+            NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+                .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        }
+        noticeTask?.cancel()
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(1.4))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    func copyCurrentURL() {
+        guard let url = selectedTab?.displayURL else { return }
+        NSPasteboard.general.copy(url)
+        show(notice: "Address Copied")
+    }
+
+    // MARK: - Developer tools
+
+    func toggleInspector() {
+        guard isShowingWebPage, let tab = selectedTab else { return }
+        // Asking for the inspector is reason enough to allow it.
+        if !SettingsStore.shared.values.webInspectorEnabled { SettingsStore.shared.values.webInspectorEnabled = true }
+        tab.webView.allowInspection(true)
+        tab.webView.toggleInspector()
+    }
+
+    func viewSource() {
+        guard isShowingWebPage, let tab = selectedTab else { return }
+        let title = "Source of \(AddressResolver.displayString(for: tab.committedURL))"
+        Task {
+            do {
+                SourceWindow.show(try await PageSource.load(from: tab.webView), title: title)
+            } catch {
+                show(notice: "Couldn't Get the Page Source")
+            }
+        }
     }
 
     /// Shows History or Bookmarks: switches to a tab already showing it, else uses the

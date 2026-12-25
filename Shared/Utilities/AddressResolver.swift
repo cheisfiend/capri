@@ -21,6 +21,13 @@ public enum AddressResolver {
     public static func url(for rawInput: String) -> URL? {
         let input = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return nil }
+        // 4. Everything that isn't an address is a search.
+        return address(for: input) ?? searchURL(for: input)
+    }
+
+    /// The address the user typed, or nil when the text is a search.
+    public static func address(for rawInput: String) -> URL? {
+        let input = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // 2. Explicit scheme.
         if let schemeEnd = input.firstIndex(of: ":") {
@@ -38,9 +45,7 @@ public enum AddressResolver {
                 return url
             }
         }
-
-        // 4. Search.
-        return searchURL(for: input)
+        return nil
     }
 
     /// Addresses on this Mac or the local network, which HTTPS-Only leaves on http.

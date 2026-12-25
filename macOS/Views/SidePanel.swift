@@ -15,6 +15,9 @@ struct SidePanel: View {
     @ObservedObject var state: BrowserWindowState
     var addressFocused: FocusState<Bool>.Binding
 
+    @StateObject private var suggester = AddressSuggester()
+    @State private var draggedTab: BrowserTab?
+
     private var isFloating: Bool { !state.panel.isPinned }
 
     var body: some View {
@@ -22,15 +25,17 @@ struct SidePanel: View {
             header
 
             if let tab = state.selectedTab {
-                AddressField(tab: tab, isFocused: addressFocused, onCommit: {
-                    state.focusWebView()
-                }, onBookmark: {
-                    state.bookmarkCurrentPage()
-                })
+                AddressField(
+                    tab: tab, isFocused: addressFocused, suggester: suggester,
+                    onOpen: open,
+                    onCancel: { state.focusWebView() },
+                    onBeginEditing: { state.gatherSuggestions(for: suggester) },
+                    onBookmark: { state.bookmarkCurrentPage() }
+                )
                 .id(tab.id)
             }
 
-            tabList
+            SuggestionsOrTabs(suggester: suggester, open: { open($0, text: suggester.query) }) { tabList }
 
             DownloadsList(downloads: state.tabs.downloads)
 
@@ -40,6 +45,13 @@ struct SidePanel: View {
         .padding(.bottom, PanelLayout.padding)
         .panelGlass(cornerRadius: PanelLayout.cornerRadius, isFloating: isFloating,
                     tint: state.isPrivate ? Color.purple : nil)
+    }
+
+    private func open(_ suggestion: AddressSuggestion?, text: String) {
+        suggester.end()
+        addressFocused.wrappedValue = false
+        state.open(suggestion, typed: text)
+        state.focusWebView()
     }
 
     // MARK: - Header
@@ -79,20 +91,50 @@ struct SidePanel: View {
     // MARK: - Tabs
 
     private var tabList: some View {
-        ScrollView(.vertical) {
-            LazyVStack(spacing: 2) {
-                ForEach(state.tabs.tabs) { tab in
-                    TabRow(
-                        tab: tab,
-                        isSelected: tab.id == state.tabs.selectedTabID,
-                        onSelect: { state.tabs.select(tab) },
-                        onClose: { state.close(tab) }
-                    )
+        VStack(spacing: 10) {
+            if !state.tabs.pinnedTabs.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+                    ForEach(state.tabs.pinnedTabs) { tab in
+                        PinnedTab(tab: tab, isSelected: tab.id == state.tabs.selectedTabID, state: state)
+                            .modifier(TabDragging(tab: tab, tabs: state.tabs, dragged: $draggedTab))
+                    }
                 }
             }
+
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 2) {
+                    ForEach(state.tabs.unpinnedTabs) { tab in
+                        TabRow(tab: tab, isSelected: tab.id == state.tabs.selectedTabID, state: state)
+                            .modifier(TabDragging(tab: tab, tabs: state.tabs, dragged: $draggedTab))
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxHeight: .infinity, alignment: .top)
+            // Dropping below the last tab moves it to the end.
+            .background(Color.clear.contentShape(Rectangle())
+                .onDrop(of: [.capriTab], delegate: TabDrop(target: nil, tabs: state.tabs, dragged: $draggedTab)))
         }
-        .scrollIndicators(.never)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: state.tabs.tabs.map(\.id))
+    }
+}
+
+/// The tab list, giving way to suggestions while the user types an address.
+private struct SuggestionsOrTabs<Tabs: View>: View {
+    @ObservedObject var suggester: AddressSuggester
+    let open: (AddressSuggestion?) -> Void
+    @ViewBuilder let tabs: Tabs
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if suggester.isActive {
+                SuggestionList(suggester: suggester, open: open)
+                    .transition(.opacity)
+            } else {
+                tabs.transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: suggester.isActive)
     }
 }
 

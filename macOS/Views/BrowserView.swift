@@ -32,7 +32,29 @@ struct BrowserView: View {
                 .offset(x: panel.isVisible ? 0 : -(PanelLayout.width + PanelLayout.inset + 40))
                 .opacity(panel.isVisible ? 1 : 0)
                 .allowsHitTesting(panel.isVisible)
+
+            if state.isSearchingTabs {
+                SearchOverlay(prompt: "Search open tabs", emptyText: "No matching tabs", rows: tabRows) {
+                    state.isSearchingTabs = false
+                    state.focusWebView()
+                }
+                .transition(.opacity)
+            }
         }
+        .overlay(alignment: .top) {
+            if let notice = state.notice {
+                Label(notice, systemImage: "checkmark")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .panelGlass(cornerRadius: 16, isFloating: true)
+                    .padding(.top, 14)
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: state.isSearchingTabs)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: state.notice)
         .background(VisualEffectBackground())
         .background(
             WindowMouseTracker(
@@ -64,6 +86,18 @@ struct BrowserView: View {
             if state.selectedTab?.isBlank == true { state.focusAddress() }
             // Each window from the last session opens the next one, until all are back.
             if !state.isPrivate, SessionStore.shared.hasWaitingWindows { openWindow(id: CapriApp.windowID) }
+        }
+    }
+
+    /// The window's tabs that match what is typed in the tab search, or all of them.
+    private func tabRows(matching query: String) -> [SearchRow] {
+        state.tabs.search(query).map { tab in
+            SearchRow(
+                id: tab.id.uuidString,
+                icon: tab.internalPage.map { .symbol($0.symbolName) } ?? .site(tab.url),
+                title: tab.displayTitle,
+                detail: tab.internalPage == nil ? AddressResolver.displayString(for: tab.displayURL) : ""
+            ) { state.tabs.select(tab) }
         }
     }
 

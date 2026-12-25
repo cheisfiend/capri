@@ -19,7 +19,7 @@ enum SiteIconLoader {
         request.setValue("image/*", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode ?? 200 < 400,
-              !data.isEmpty, data.count < 256_000 else { return nil }
+              data.count < 256_000, SiteIcon.isImage(data) else { return nil }
         return data
     }
 }
@@ -51,9 +51,9 @@ final class FaviconStore: ObservableObject {
         url?.host.map(BrowserSettings.siteKey)
     }
 
-    /// Keeps a page's icon, unless one is already saved for its site.
+    /// Keeps a page's icon, replacing the one saved for its site when it has changed.
     func save(_ data: Data, forPageAt pageURL: URL) {
-        guard let host = Self.key(for: pageURL), icons[host] == nil else { return }
+        guard let host = Self.key(for: pageURL), icons[host] != data else { return }
         icons[host] = data
         if icons.count > limit, let extra = icons.keys.first(where: { $0 != host }) {
             icons[extra] = nil

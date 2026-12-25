@@ -1,12 +1,12 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One tab in the side panel's list.
 struct TabRow: View {
     @ObservedObject var tab: BrowserTab
     let isSelected: Bool
-    let onSelect: () -> Void
-    let onClose: () -> Void
+    let state: BrowserWindowState
 
     @State private var isHovering = false
 
@@ -30,8 +30,10 @@ struct TabRow: View {
                     .help("This page is waiting for an answer")
             }
 
+            SoundButton(tab: tab)
+
             if isHovering {
-                Button(action: onClose) {
+                Button { state.close(tab) } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
                         .frame(width: 18, height: 18)
@@ -49,20 +51,140 @@ struct TabRow: View {
                 .fill(Color.primary.opacity(isSelected ? 0.11 : (isHovering ? 0.05 : 0)))
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: onSelect)
+        .onTapGesture { state.tabs.select(tab) }
         .onHover { isHovering = $0 }
-        .contextMenu {
-            Button("Close Tab", action: onClose)
-            if let url = tab.url {
-                Button("Copy Link") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                }
-            }
-        }
+        .contextMenu { TabMenu(tab: tab, state: state) }
         .animation(.easeOut(duration: 0.12), value: isHovering)
     }
 }
+
+/// A pinned tab: just its icon, in the grid at the top of the side panel.
+struct PinnedTab: View {
+    @ObservedObject var tab: BrowserTab
+    let isSelected: Bool
+    let state: BrowserWindowState
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Favicon(tab: tab)
+            .frame(width: 18, height: 18)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.primary.opacity(isSelected ? 0.14 : (isHovering ? 0.09 : 0.05)))
+            }
+            .overlay(alignment: .topTrailing) { SoundButton(tab: tab) }
+            .contentShape(Rectangle())
+            .onTapGesture { state.tabs.select(tab) }
+            .onHover { isHovering = $0 }
+            .help(tab.displayTitle)
+            .contextMenu { TabMenu(tab: tab, state: state) }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(tab.displayTitle), pinned")
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { state.tabs.select(tab) }
+    }
+}
+
+/// Shows that a tab is playing sound or muted. Clicking it mutes or unmutes the tab.
+private struct SoundButton: View {
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        if tab.isPlayingAudio || tab.isMuted {
+            Button { tab.toggleMuted() } label: {
+                Image(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(tab.isMuted ? "Unmute Tab" : "Mute Tab")
+        }
+    }
+}
+
+private struct TabMenu: View {
+    @ObservedObject var tab: BrowserTab
+    let state: BrowserWindowState
+
+    var body: some View {
+        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { state.tabs.setPinned(!tab.isPinned, tab) }
+        if tab.canMute {
+            Button(tab.isMuted ? "Unmute Tab" : "Mute Tab") { tab.toggleMuted() }
+        }
+        if let url = tab.url {
+            Button("Copy Link") { NSPasteboard.general.copy(url) }
+        }
+        Divider()
+        Button("Close Tab") { state.close(tab) }
+    }
+}
+
+extension NSPasteboard {
+    func copy(_ url: URL) {
+        clearContents()
+        setString(url.absoluteString, forType: .string)
+    }
+}
+
+// MARK: - Dragging
+
+extension UTType {
+    /// A tab being dragged within Capri.
+    static let capriTab = UTType(exportedAs: "com.cheisfiend.capri.tab")
+}
+
+/// Lets a tab be dragged to a new place. The others make room while it moves.
+struct TabDragging: ViewModifier {
+    let tab: BrowserTab
+    let tabs: TabStore
+    @Binding var dragged: BrowserTab?
+
+    func body(content: Content) -> some View {
+        content
+            .onDrag {
+                dragged = tab
+                // Other apps get the page's address.
+                let item = tab.url.map { NSItemProvider(object: $0 as NSURL) } ?? NSItemProvider()
+                item.registerDataRepresentation(forTypeIdentifier: UTType.capriTab.identifier, visibility: .ownProcess) {
+                    $0(Data(), nil)
+                    return nil
+                }
+                return item
+            }
+            .onDrop(of: [.capriTab], delegate: TabDrop(target: tab, tabs: tabs, dragged: $dragged))
+    }
+}
+
+/// Moves the dragged tab as it passes over the others. Without a target, it goes to the end.
+struct TabDrop: DropDelegate {
+    let target: BrowserTab?
+    let tabs: TabStore
+    @Binding var dragged: BrowserTab?
+
+    /// Tabs belong to their window, so one dragged from another window is left where it is.
+    func validateDrop(info: DropInfo) -> Bool {
+        dragged.map { tab in tabs.tabs.contains { $0 === tab } } ?? false
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged else { return }
+        if let target { tabs.move(dragged, to: target) } else { tabs.moveToEnd(dragged) }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragged = nil
+        return true
+    }
+}
+
+// MARK: - Icon
 
 /// The page's icon, a spinner while a page without one loads, or a globe as a fallback.
 private struct Favicon: View {
