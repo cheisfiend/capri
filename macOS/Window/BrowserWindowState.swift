@@ -83,9 +83,13 @@ final class BrowserWindowState: ObservableObject {
     /// Takes over a window, and ends its tabs when it closes.
     func attach(to window: NSWindow) {
         self.window = window
-        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.tabs.closeAll() }
+        // Compared here instead of passed as `object:`, which would keep the window alive.
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                    self.tabs.closeAll()
+                }
             }
             .store(in: &cancellables)
     }
