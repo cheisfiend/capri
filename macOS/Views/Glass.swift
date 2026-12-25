@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Liquid Glass styling for the side panel. Liquid Glass needs macOS 26; older systems
-// get the frosted materials Capri used before.
+// Liquid Glass styling for the side panel. Liquid Glass needs macOS 26, and Xcode 26 to
+// build it; older versions get the frosted materials Capri used before.
 
 extension View {
     /// The panel's own surface: frosted Liquid Glass, tinted so it never goes fully clear,
@@ -34,6 +34,7 @@ private struct PanelGlass: ViewModifier {
 
         content
             .background {
+                #if compiler(>=6.2)
                 if #available(macOS 26.0, *) {
                     shape
                         .fill(.clear)
@@ -41,6 +42,9 @@ private struct PanelGlass: ViewModifier {
                 } else {
                     shape.fill(.regularMaterial)
                 }
+                #else
+                shape.fill(.regularMaterial)
+                #endif
             }
             .overlay {
                 // A lit rim, brightest along the top-left as if light falls on the glass.
@@ -78,6 +82,7 @@ private struct GlassChip: ViewModifier {
         content
             .background {
                 if isActive {
+                    #if compiler(>=6.2)
                     if #available(macOS 26.0, *) {
                         shape
                             .fill(tint)
@@ -85,6 +90,9 @@ private struct GlassChip: ViewModifier {
                     } else {
                         shape.fill(Color.primary.opacity(0.08 * emphasis))
                     }
+                    #else
+                    shape.fill(Color.primary.opacity(0.08 * emphasis))
+                    #endif
                 }
             }
             .overlay {

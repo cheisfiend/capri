@@ -32,6 +32,8 @@ struct SidePanel: View {
 
             tabList
 
+            DownloadsList(downloads: state.tabs.downloads)
+
             NewTabButton { state.newTab() }
         }
         .padding(.horizontal, PanelLayout.padding)
@@ -84,9 +86,7 @@ struct SidePanel: View {
                         tab: tab,
                         isSelected: tab.id == state.tabs.selectedTabID,
                         onSelect: { state.tabs.select(tab) },
-                        onClose: {
-                            if !state.tabs.close(tab) { state.window?.performClose(nil) }
-                        }
+                        onClose: { state.close(tab) }
                     )
                 }
             }

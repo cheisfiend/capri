@@ -17,6 +17,8 @@ final class SidePanelController: ObservableObject {
     static let hideMargin: CGFloat = 36
     /// Pause before hiding, so a brief overshoot does not dismiss the panel.
     static let hideDelay: TimeInterval = 0.4
+    /// How long the panel stays when it shows itself, such as when a download starts.
+    static let peekDuration: TimeInterval = 2.5
     /// The slide in and out.
     static let animation: Animation = .spring(response: 0.38, dampingFraction: 0.82)
 
@@ -39,11 +41,13 @@ final class SidePanelController: ObservableObject {
     }
 
     private var hideTask: Task<Void, Never>?
+    private var isPointerNearPanel = false
 
     // MARK: Input
 
     /// Feed every pointer position, in window coordinates measured from the leading edge.
     func pointerMoved(to point: CGPoint, panelWidth: CGFloat) {
+        isPointerNearPanel = point.x <= panelWidth + Self.hideMargin
         if point.x <= Self.activationEdgeWidth {
             reveal()
         } else if point.x > panelWidth + Self.hideMargin {
@@ -58,6 +62,7 @@ final class SidePanelController: ObservableObject {
 
     /// The pointer left the window entirely.
     func pointerExitedWindow() {
+        isPointerNearPanel = false
         scheduleHide()
     }
 
@@ -67,9 +72,11 @@ final class SidePanelController: ObservableObject {
         setHoverRevealed(true)
     }
 
-    func hideNow() {
-        cancelHide()
-        setHoverRevealed(false)
+    /// Shows the panel for a moment, unless the pointer goes to it.
+    func peek() {
+        guard !isVisible else { return }
+        reveal()
+        scheduleHide(after: Self.peekDuration)
     }
 
     func togglePinned() {
@@ -79,6 +86,8 @@ final class SidePanelController: ObservableObject {
     func setEditingAddress(_ editing: Bool) {
         guard editing != isEditingAddress else { return }
         withAnimation(Self.animation) { isEditingAddress = editing }
+        // A panel opened from the keyboard has no pointer over it whose leaving would hide it.
+        if !editing && !isPointerNearPanel { scheduleHide() }
     }
 
     func setShowingBlankTab(_ blank: Bool) {
@@ -88,10 +97,10 @@ final class SidePanelController: ObservableObject {
 
     // MARK: Private
 
-    private func scheduleHide() {
+    private func scheduleHide(after delay: TimeInterval? = nil) {
         guard isHoverRevealed, hideTask == nil else { return }
         hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.hideDelay))
+            try? await Task.sleep(for: .seconds(delay ?? Self.hideDelay))
             guard !Task.isCancelled, let self else { return }
             self.hideTask = nil
             self.setHoverRevealed(false)

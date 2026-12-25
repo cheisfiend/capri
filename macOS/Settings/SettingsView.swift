@@ -26,9 +26,20 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @ObservedObject private var store = SettingsStore.shared
+    @StateObject private var defaultBrowser = DefaultBrowser()
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent("Default browser") {
+                    if defaultBrowser.isDefault {
+                        Text("Capri is your default browser")
+                    } else {
+                        Button("Make Capri the Default…") { Task { await defaultBrowser.makeDefault() } }
+                    }
+                }
+            }
+
             Section {
                 Picker("Appearance", selection: $store.values.appearance) {
                     ForEach(AppearanceSetting.allCases) { Text($0.title).tag($0) }
@@ -45,6 +56,15 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Toggle("Reopen windows and tabs from last time", isOn: $store.values.restoreSession)
+                    .disabled(store.values.clearHistoryOnQuit)
+            } footer: {
+                Text(store.values.clearHistoryOnQuit
+                     ? "Unavailable while “Clear history when Capri quits” is on in Privacy."
+                     : "Private windows are never reopened.")
+            }
+
+            Section {
                 Picker("New windows and tabs open with", selection: $store.values.newPage) {
                     ForEach(NewPageSetting.allCases) { Text($0.title).tag($0) }
                 }
@@ -53,7 +73,11 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 360)
+        .frame(height: 500)
+        .onAppear { defaultBrowser.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            defaultBrowser.refresh()
+        }
     }
 }
 
@@ -259,8 +283,7 @@ private struct NotificationSettings: View {
                                 get: { site.decision },
                                 set: { store.values.setDecision($0, for: .notifications, host: site.host) }
                             )) {
-                                Text("Allow").tag(PermissionDecision.allow)
-                                Text("Deny").tag(PermissionDecision.deny)
+                                ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
                             }
                             .labelsHidden()
                             .fixedSize()
@@ -299,17 +322,13 @@ private struct NotificationSettings: View {
 private struct SecuritySettings: View {
     @ObservedObject private var store = SettingsStore.shared
 
-    private var enhancedAvailable: Bool {
-        if #available(macOS 26.4, *) { return true }
-        return false
-    }
-
     var body: some View {
         Form {
             Section {
-                Toggle("Use HTTPS-Only mode", isOn: $store.values.httpsOnly)
+                Toggle("Use HTTPS-Only mode", isOn: WebFeatures.httpsOnly ? $store.values.httpsOnly : .constant(false))
+                    .disabled(!WebFeatures.httpsOnly)
             } footer: {
-                Text("Capri opens every site over an encrypted connection, and warns you before opening one that only works without encryption.")
+                Text(!WebFeatures.httpsOnly ? "Requires macOS 15.2 or later." : "Capri opens every site over an encrypted connection, and warns you before opening one that only works without encryption.")
             }
 
             Section {
@@ -321,9 +340,9 @@ private struct SecuritySettings: View {
 
             Section {
                 Toggle("Enhanced security", isOn: $store.values.enhancedSecurity)
-                    .disabled(!enhancedAvailable)
+                    .disabled(!WebFeatures.enhancedSecurity)
             } footer: {
-                Text(enhancedAvailable
+                Text(WebFeatures.enhancedSecurity
                      ? "Turns off the JavaScript just-in-time compiler and adds memory protections, which blocks many attacks on the browser itself. Some sites may run slower."
                      : "Requires macOS 26.4 or later.")
             }

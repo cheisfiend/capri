@@ -5,8 +5,8 @@ import WebKit
 /// WebKit, so blocked requests never leave the Mac and pages can't see or undo the blocking.
 ///
 /// The domain lists below are Capri's own, written by hand from well-known tracking and ad
-/// networks. Third-party filter lists such as EasyList and EasyPrivacy are not included,
-/// because their licenses (GPL / CC BY-SA) would put conditions on Capri's code.
+/// networks. No third-party filter list is included yet. EasyList and EasyPrivacy could be,
+/// since their GPLv3 license is compatible with Capri's.
 @MainActor
 final class ContentBlockers {
 

@@ -107,6 +107,8 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     var searchEngine: SearchEngine = .duckDuckGo
     var newPage: NewPageSetting = .startPage
     var homepage: String = ""
+    /// Whether launching Capri brings back the windows and tabs from last time.
+    var restoreSession = true
 
     // Privacy
     var blockTrackers = true
@@ -142,6 +144,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         searchEngine = (try? c.decodeIfPresent(SearchEngine.self, forKey: .searchEngine)) ?? d.searchEngine
         newPage = (try? c.decodeIfPresent(NewPageSetting.self, forKey: .newPage)) ?? d.newPage
         homepage = (try? c.decodeIfPresent(String.self, forKey: .homepage)) ?? d.homepage
+        restoreSession = (try? c.decodeIfPresent(Bool.self, forKey: .restoreSession)) ?? d.restoreSession
         blockTrackers = (try? c.decodeIfPresent(Bool.self, forKey: .blockTrackers)) ?? d.blockTrackers
         blockAds = (try? c.decodeIfPresent(Bool.self, forKey: .blockAds)) ?? d.blockAds
         globalPrivacyControl = (try? c.decodeIfPresent(Bool.self, forKey: .globalPrivacyControl)) ?? d.globalPrivacyControl
@@ -168,6 +171,13 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     func decision(for kind: PermissionKind, host: String) -> PermissionDecision {
         if kind == .notifications && !allowNotifications { return .deny }
         return sitePermissions[Self.siteKey(host)]?[kind] ?? defaultDecision(for: kind)
+    }
+
+    /// The same for a private window, which never uses what was saved for a site: it asks every
+    /// time, unless the user turned that kind of request off everywhere.
+    func privateDecision(for kind: PermissionKind) -> PermissionDecision {
+        if kind == .notifications && !allowNotifications { return .deny }
+        return defaultDecision(for: kind) == .deny ? .deny : .ask
     }
 
     mutating func setDecision(_ decision: PermissionDecision?, for kind: PermissionKind, host: String) {
@@ -213,13 +223,17 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    private let file = JSONFileStore<BrowserSettings>(name: "Settings")
+    private let file: JSONFileStore<BrowserSettings>
 
-    init() {
+    init(folder: URL? = nil) {
+        file = JSONFileStore(name: "Settings", folder: folder)
         let loaded = file.load() ?? BrowserSettings()
         values = loaded
         AddressResolver.searchTemplate = loaded.searchEngine.template
     }
+
+    /// Writes a change that is still waiting to be saved.
+    func flush() { file.flush() }
 }
 
 // Saved as JSON objects keyed by name rather than arrays of pairs.

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
+		A1CA5E570000000000000001 /* CapriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CapriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		40C8835A454DD08171440FA8 /* Capri.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Capri.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4CCF1A99864F9DE1316F98AE /* Capri.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Capri.entitlements; sourceTree = "<group>"; };
 		739B91CFC7207BD52DB5066C /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -23,10 +24,22 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		A1CA5E570000000000000002 /* Tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		F0D3D19716A14B2012A4FFEA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1CA5E570000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -43,6 +56,7 @@
 				4CCF1A99864F9DE1316F98AE /* Capri.entitlements */,
 				D217F6B2063088A08AC4D9F8 /* Shared */,
 				D6B3D8DF9914E2F410AD171F /* macOS */,
+				A1CA5E570000000000000002 /* Tests */,
 				E948071D065CC9CE9449B481 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -51,6 +65,7 @@
 			isa = PBXGroup;
 			children = (
 				40C8835A454DD08171440FA8 /* Capri.app */,
+				A1CA5E570000000000000001 /* CapriTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -81,6 +96,29 @@
 			productReference = 40C8835A454DD08171440FA8 /* Capri.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A1CA5E570000000000000006 /* CapriTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1CA5E570000000000000007 /* Build configuration list for PBXNativeTarget "CapriTests" */;
+			buildPhases = (
+				A1CA5E570000000000000005 /* Sources */,
+				A1CA5E570000000000000003 /* Frameworks */,
+				A1CA5E570000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1CA5E570000000000000002 /* Tests */,
+				D217F6B2063088A08AC4D9F8 /* Shared */,
+			);
+			name = CapriTests;
+			packageProductDependencies = (
+			);
+			productName = CapriTests;
+			productReference = A1CA5E570000000000000001 /* CapriTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -92,6 +130,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					716286BBFE8EB9AD9C6C9DFF = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					A1CA5E570000000000000006 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -111,6 +152,7 @@
 			projectRoot = "";
 			targets = (
 				716286BBFE8EB9AD9C6C9DFF /* Capri */,
+				A1CA5E570000000000000006 /* CapriTests */,
 			);
 		};
 /* End PBXProject section */
@@ -123,10 +165,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1CA5E570000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		89D0FDED58C85F3BE10960A8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1CA5E570000000000000005 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -234,7 +290,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -268,10 +324,42 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A1CA5E570000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A1CA5E570000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -293,6 +381,15 @@
 			buildConfigurations = (
 				22E12533A7F3F364F00CC4F6 /* Debug */,
 				A0C0629083ABB526B20A73C9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1CA5E570000000000000007 /* Build configuration list for PBXNativeTarget "CapriTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1CA5E570000000000000008 /* Debug */,
+				A1CA5E570000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

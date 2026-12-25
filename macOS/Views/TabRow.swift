@@ -23,6 +23,13 @@ struct TabRow: View {
 
             Spacer(minLength: 0)
 
+            if !tab.dialogs.isEmpty && !isSelected {
+                Image(systemName: "exclamationmark.bubble.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tint)
+                    .help("This page is waiting for an answer")
+            }
+
             if isHovering {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
@@ -62,15 +69,10 @@ private struct Favicon: View {
     @ObservedObject var tab: BrowserTab
 
     var body: some View {
-        if let url = tab.faviconURL, tab.internalPage == nil {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    image.resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                } else {
-                    placeholder
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        if tab.internalPage == nil, let image = tab.iconData.flatMap(NSImage.init(data:)) {
+            Image(nsImage: image)
+                .resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         } else {
             placeholder
         }

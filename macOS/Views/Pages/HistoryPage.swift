@@ -54,10 +54,10 @@ struct HistoryPage: View {
             presenting: pendingClear
         ) { range in
             Button("Clear History", role: .destructive) {
-                history.clear(since: range.startDate)
+                BrowsingData.clearHistory(since: range.startDate)
             }
         } message: { _ in
-            Text("This removes the pages from History. It can't be undone.")
+            Text("This removes the pages from History and Recently Closed. It can't be undone.")
         }
     }
 

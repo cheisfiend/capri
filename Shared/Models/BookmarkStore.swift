@@ -48,9 +48,10 @@ final class BookmarkStore: ObservableObject {
     /// The top-level folder. Its children are what the Bookmarks menu lists.
     @Published private(set) var root: BookmarkNode
 
-    private let file = JSONFileStore<BookmarkNode>(name: "Bookmarks")
+    private let file: JSONFileStore<BookmarkNode>
 
-    init() {
+    init(folder: URL? = nil) {
+        file = JSONFileStore(name: "Bookmarks", folder: folder)
         root = file.load() ?? .folder("Bookmarks")
     }
 
@@ -155,7 +156,7 @@ final class BookmarkStore: ObservableObject {
 
     /// Reorders the contents of one folder, for drag and drop.
     func moveChildren(of folderID: BookmarkNode.ID, fromOffsets source: IndexSet, toOffset destination: Int) {
-        update(folderID) { $0.children?.move(fromOffsets: source, toOffset: destination) }
+        update(folderID) { $0.children?.reorder(fromOffsets: source, toOffset: destination) }
     }
 
     /// Sorts one folder's contents for good, folders first. The user can still reorder afterwards.
@@ -190,6 +191,9 @@ final class BookmarkStore: ObservableObject {
     }
 
     private func persist() { file.save(root) }
+
+    /// Writes a change that is still waiting to be saved.
+    func flush() { file.flush() }
 
     private static func find(_ id: BookmarkNode.ID, in node: BookmarkNode) -> BookmarkNode? {
         if node.id == id { return node }

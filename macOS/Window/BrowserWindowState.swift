@@ -14,6 +14,7 @@ final class BrowserWindowState: ObservableObject {
     let focusAddressRequests = PassthroughSubject<Void, Never>()
 
     weak var window: NSWindow?
+    private(set) var isClosed = false
 
     /// The window's real close, minimize and zoom buttons, shown with the panel.
     var trafficLights: NativeTrafficLights?
@@ -22,12 +23,19 @@ final class BrowserWindowState: ObservableObject {
     @Published var trafficLightsCenterY: CGFloat = 26
     @Published var trafficLightsTrailingX: CGFloat = 76
 
+    /// Where the window was last time, applied once it exists.
+    private var restoredFrame: String?
+    private let externalLinks = ExternalLinkOpener()
     private var cancellables: Set<AnyCancellable> = []
 
     var isPrivate: Bool { tabs.isPrivate }
 
     init(initialURL: URL? = nil, isPrivate: Bool = false) {
-        tabs = TabStore(initialURL: initialURL, isPrivate: isPrivate)
+        // Private windows never take part in sessions.
+        let saved = isPrivate ? nil : SessionStore.shared.takeNextWindow()
+        restoredFrame = saved?.frame
+        tabs = TabStore(initialURL: initialURL, isPrivate: isPrivate, restoring: saved)
+        if !isPrivate { joinSession() }
 
         // Re-publish nested changes so views that observe the window state stay current.
         tabs.objectWillChange
@@ -37,6 +45,50 @@ final class BrowserWindowState: ObservableObject {
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
         tabs.closedTabs.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        tabs.onOpenExternalURL = { [weak self] url, host, isUserAction in
+            self?.externalLinks.open(url, from: host, isUserAction: isUserAction, in: self?.window)
+        }
+
+        tabs.onChooseFiles = { [weak self] parameters, answer in
+            guard let window = self?.window else { return answer(nil) }
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.canChooseDirectories = parameters.allowsDirectories
+            panel.canChooseFiles = true
+            panel.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated { answer(response == .OK ? panel.urls : nil) }
+            }
+        }
+        // Slide the panel in for a moment when a download starts, so it doesn't go unnoticed.
+        tabs.downloads.$items
+            .map { $0.first?.id }
+            .removeDuplicates()
+            .dropFirst()
+            // The list publishes just before it changes; look at it after.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.window?.isKeyWindow == true, self.tabs.downloads.runningCount > 0
+                    else { return }
+                    self.panel.peek()
+                }
+            }
+            .store(in: &cancellables)
+        tabs.onCloseLastTab = { [weak self] in self?.window?.close() }
+
+        // Menu items such as Find and Reload depend on what the selected tab shows.
+        tabs.$selectedTabID
+            .map { [weak tabs] id -> AnyPublisher<Void, Never> in
+                guard let tab = tabs?.tabs.first(where: { $0.id == id }) else { return Empty().eraseToAnyPublisher() }
+                return Publishers.Merge4(
+                    tab.$url.removeDuplicates().map { _ in }, tab.$committedURL.removeDuplicates().map { _ in },
+                    tab.$internalPage.removeDuplicates().map { _ in }, tab.$loadError.removeDuplicates().map { _ in }
+                ).eraseToAnyPublisher()
+            }
+            .switchToLatest()
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
@@ -54,6 +106,19 @@ final class BrowserWindowState: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Includes this window in the session saved for the next launch.
+    private func joinSession() {
+        SessionStore.shared.register(self) { [weak self] in
+            guard let self, var saved = self.tabs.savedWindow else { return nil }
+            if let window = self.window, !window.styleMask.contains(.fullScreen) { saved.frame = window.frameDescriptor }
+            return saved
+        }
+        tabs.onSessionChange = { SessionStore.shared.setNeedsSave() }
+        tabs.objectWillChange
+            .sink { MainActor.assumeIsolated { SessionStore.shared.setNeedsSave() } }
+            .store(in: &cancellables)
+    }
+
     var selectedTab: BrowserTab? { tabs.selectedTab }
 
     // MARK: - Commands
@@ -65,10 +130,38 @@ final class BrowserWindowState: ObservableObject {
 
     func closeSelectedTab() {
         guard let tab = tabs.selectedTab else { return }
-        if !tabs.close(tab) {
-            tabs.remember(tab)
-            window?.performClose(nil)
-        }
+        close(tab)
+    }
+
+    /// Closes a tab, and the window with it when it was the only one.
+    func close(_ tab: BrowserTab) {
+        if !tabs.close(tab) { window?.close() }
+    }
+
+    /// Takes over a window, and ends its tabs when it closes.
+    func attach(to window: NSWindow) {
+        self.window = window
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                    SessionStore.shared.moveToFront(self)
+                }
+            }
+            .store(in: &cancellables)
+        if let restoredFrame { window.setFrame(from: restoredFrame) }
+        restoredFrame = nil
+        // Compared here instead of passed as `object:`, which would keep the window alive.
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                    if !self.isPrivate { SessionStore.shared.unregister(self) }
+                    self.isClosed = true
+                    self.tabs.closeAll()
+                }
+            }
+            .store(in: &cancellables)
     }
 
     func focusAddress() {
@@ -115,6 +208,28 @@ final class BrowserWindowState: ObservableObject {
     /// Opens a page in a new tab next to the current one.
     func openInNewTab(_ url: URL, select: Bool = true) {
         tabs.newTab(url: url, select: select)
+    }
+
+    /// Finding and printing need a web page on screen.
+    var isShowingWebPage: Bool { selectedTab?.isShowingWebPage == true }
+
+    func findInPage() {
+        if isShowingWebPage { selectedTab?.find.open() }
+    }
+
+    func findAgain(forward: Bool) {
+        guard isShowingWebPage, let find = selectedTab?.find else { return }
+        guard !find.query.isEmpty else { return find.open() }
+        Task { forward ? await find.next() : await find.previous() }
+    }
+
+    func printPage() {
+        guard isShowingWebPage, let window, let webView = selectedTab?.webView else { return }
+        let operation = webView.printOperation(with: .shared)
+        operation.jobTitle = selectedTab?.displayTitle
+        // WebKit's print view starts with no size, and prints nothing until it has one.
+        operation.view?.frame = webView.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
     func reload() { selectedTab?.reload() }

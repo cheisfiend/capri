@@ -22,10 +22,11 @@ final class HistoryStore: ObservableObject {
     @Published private(set) var entries: [HistoryEntry]
 
     /// Oldest visits are dropped past this many.
-    private let limit = 20_000
-    private let file = JSONFileStore<[HistoryEntry]>(name: "History")
+    static let limit = 20_000
+    private let file: JSONFileStore<[HistoryEntry]>
 
-    init() {
+    init(folder: URL? = nil) {
+        file = JSONFileStore(name: "History", folder: folder)
         entries = file.load() ?? []
     }
 
@@ -43,7 +44,7 @@ final class HistoryStore: ObservableObject {
         }
         let entry = HistoryEntry(url: url, title: title, visitedAt: .now)
         entries.insert(entry, at: 0)
-        if entries.count > limit { entries.removeLast(entries.count - limit) }
+        if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
         persist()
         return entry.id
     }
@@ -91,63 +92,12 @@ final class HistoryStore: ObservableObject {
         } else {
             entries.removeAll()
         }
+        if date == nil { file.removeDamagedCopies() }
         file.saveNow(entries)
     }
 
     private func persist() { file.save(entries) }
-}
 
-/// Site icons, kept per host so history and bookmarks can show them without the page open.
-@MainActor
-final class FaviconStore: ObservableObject {
-
-    static let shared = FaviconStore()
-
-    /// Image data (PNG, ICO …) by host.
-    @Published private(set) var icons: [String: Data]
-
-    private let file = JSONFileStore<[String: Data]>(name: "Favicons")
-    private var inFlight: Set<String> = []
-    private let limit = 1_000
-
-    init() {
-        icons = file.load() ?? [:]
-    }
-
-    func iconData(for url: URL?) -> Data? {
-        guard let host = Self.key(for: url) else { return nil }
-        return icons[host]
-    }
-
-    /// Icons are kept per site, so `www.apple.com` and `apple.com` share one.
-    private static func key(for url: URL?) -> String? {
-        guard var host = url?.host?.lowercased() else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
-        return host
-    }
-
-    /// Downloads a page's icon, unless one is already saved for its host.
-    func fetchIcon(at iconURL: URL, forPageAt pageURL: URL, replacing: Bool = false) {
-        guard let host = Self.key(for: pageURL), !inFlight.contains(host) else { return }
-        guard replacing || icons[host] == nil else { return }
-        inFlight.insert(host)
-        Task {
-            defer { inFlight.remove(host) }
-            var request = URLRequest(url: iconURL, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 10)
-            request.setValue("image/*", forHTTPHeaderField: "Accept")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400,
-                  !data.isEmpty, data.count < 256_000 else { return }
-            icons[host] = data
-            if icons.count > limit, let extra = icons.keys.first(where: { $0 != host }) {
-                icons[extra] = nil
-            }
-            file.save(icons)
-        }
-    }
-
-    func removeAll() {
-        icons = [:]
-        file.saveNow(icons)
-    }
+    /// Writes a change that is still waiting to be saved.
+    func flush() { file.flush() }
 }

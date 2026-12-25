@@ -10,6 +10,7 @@ struct BrowserView: View {
         _state = StateObject(wrappedValue: BrowserWindowState(isPrivate: isPrivate))
     }
     @FocusState private var addressFocused: Bool
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let panel = state.panel
@@ -59,13 +60,16 @@ struct BrowserView: View {
             BookmarkEditorSheet(draft: draft)
         }
         .onAppear {
+            if !state.isPrivate { LinkRouter.shared.register(state) }
             if state.selectedTab?.isBlank == true { state.focusAddress() }
+            // Each window from the last session opens the next one, until all are back.
+            if !state.isPrivate, SessionStore.shared.hasWaitingWindows { openWindow(id: CapriApp.windowID) }
         }
     }
 
     private func configure(_ window: NSWindow) {
         guard state.window !== window else { return }
-        state.window = window
+        state.attach(to: window)
 
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -85,7 +89,14 @@ struct BrowserView: View {
 /// The selected tab's page, or the start page when the tab is blank.
 private struct PageView: View {
     @ObservedObject var tab: BrowserTab
+    @ObservedObject private var find: FindInPage
     let state: BrowserWindowState
+
+    init(tab: BrowserTab, state: BrowserWindowState) {
+        self.tab = tab
+        self.state = state
+        find = tab.find
+    }
 
     var body: some View {
         ZStack {
@@ -104,6 +115,15 @@ private struct PageView: View {
                     .safeAreaPadding(.leading, state.panel.isVisible && !state.panel.isPinned
                         ? PanelLayout.width + PanelLayout.inset : 0)
                     .transition(.opacity)
+            }
+
+            if let dialog = tab.dialogs.first, tab.internalPage == nil {
+                PageDialogView(dialog: dialog) { accepted, text, stopMore in
+                    tab.answer(dialog, accepted: accepted, text: text, stopMore: stopMore)
+                    if tab.dialogs.isEmpty { state.focusWebView() }
+                }
+                .id(dialog.id)
+                .transition(.opacity)
             }
 
             if let page = tab.internalPage {
@@ -128,7 +148,19 @@ private struct PageView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if find.isActive && tab.isShowingWebPage {
+                FindBar(find: find) {
+                    find.close()
+                    state.focusWebView()
+                }
+                .padding(12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: find.isActive)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
+        .animation(.easeOut(duration: 0.12), value: tab.dialogs.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .animation(.easeOut(duration: 0.15), value: tab.internalPage)
         .onChange(of: tab.isBlank, initial: true) { _, blank in
