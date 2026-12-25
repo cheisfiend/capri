@@ -32,6 +32,15 @@ final class SessionStoreTests: CapriTestCase {
         XCTAssertEqual(SessionStore(folder: folder).takeNextWindow(), window("2"))
     }
 
+    func testTheFrontWindowComesBackFirst() {
+        let store = SessionStore(folder: folder), a = NSObject(), b = NSObject()
+        store.register(a) { self.window("1") }
+        store.register(b) { self.window("2") }
+        store.moveToFront(b)
+        store.saveNow()
+        XCTAssertEqual(SessionStore(folder: folder).takeNextWindow(), window("2"))
+    }
+
     func testNothingIsKeptWhenTurnedOffOrHistoryIsCleared() {
         for turnOff in [{ (s: inout BrowserSettings) in s.restoreSession = false },
                         { (s: inout BrowserSettings) in s.clearHistoryOnQuit = true }] {

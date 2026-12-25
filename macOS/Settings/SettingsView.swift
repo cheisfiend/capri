@@ -26,9 +26,20 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @ObservedObject private var store = SettingsStore.shared
+    @StateObject private var defaultBrowser = DefaultBrowser()
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent("Default browser") {
+                    if defaultBrowser.isDefault {
+                        Text("Capri is your default browser")
+                    } else {
+                        Button("Make Capri the Default…") { Task { await defaultBrowser.makeDefault() } }
+                    }
+                }
+            }
+
             Section {
                 Picker("Appearance", selection: $store.values.appearance) {
                     ForEach(AppearanceSetting.allCases) { Text($0.title).tag($0) }
@@ -62,7 +73,11 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 440)
+        .frame(height: 500)
+        .onAppear { defaultBrowser.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            defaultBrowser.refresh()
+        }
     }
 }
 

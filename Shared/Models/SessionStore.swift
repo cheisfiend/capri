@@ -56,6 +56,13 @@ final class SessionStore {
         windows.append((ObjectIdentifier(window), snapshot))
     }
 
+    /// Puts a window first, so the one in front now is in front next time too.
+    func moveToFront(_ window: AnyObject) {
+        guard let index = windows.firstIndex(where: { $0.id == ObjectIdentifier(window) }), index > 0 else { return }
+        windows.insert(windows.remove(at: index), at: 0)
+        setNeedsSave()
+    }
+
     /// Stops including a window the user closed.
     func unregister(_ window: AnyObject) {
         windows.removeAll { $0.id == ObjectIdentifier(window) }

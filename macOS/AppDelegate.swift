@@ -27,6 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
     }
 
+    /// Links from other apps, when Capri is the default browser.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        LinkRouter.shared.open(urls)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let running = DownloadManager.shared.runningCount
         guard running > 0 else { return .terminateNow }

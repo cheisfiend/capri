@@ -60,6 +60,7 @@ struct BrowserView: View {
             BookmarkEditorSheet(draft: draft)
         }
         .onAppear {
+            if !state.isPrivate { LinkRouter.shared.register(state) }
             if state.selectedTab?.isBlank == true { state.focusAddress() }
             // Each window from the last session opens the next one, until all are back.
             if !state.isPrivate, SessionStore.shared.hasWaitingWindows { openWindow(id: CapriApp.windowID) }

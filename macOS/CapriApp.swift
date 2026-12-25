@@ -19,6 +19,8 @@ struct CapriApp: App {
         WindowGroup(id: Self.windowID) {
             BrowserView()
         }
+        // LinkRouter opens links from other apps; without this each would also get its own window.
+        .handlesExternalEvents(matching: [])
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
@@ -29,6 +31,7 @@ struct CapriApp: App {
         WindowGroup("Private Window", id: "private") {
             BrowserView(isPrivate: true)
         }
+        .handlesExternalEvents(matching: [])
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
 

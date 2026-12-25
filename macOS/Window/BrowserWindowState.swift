@@ -14,6 +14,7 @@ final class BrowserWindowState: ObservableObject {
     let focusAddressRequests = PassthroughSubject<Void, Never>()
 
     weak var window: NSWindow?
+    private(set) var isClosed = false
 
     /// The window's real close, minimize and zoom buttons, shown with the panel.
     var trafficLights: NativeTrafficLights?
@@ -66,6 +67,8 @@ final class BrowserWindowState: ObservableObject {
             .map { $0.first?.id }
             .removeDuplicates()
             .dropFirst()
+            // The list publishes just before it changes; look at it after.
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.window?.isKeyWindow == true, self.tabs.downloads.runningCount > 0
@@ -138,6 +141,14 @@ final class BrowserWindowState: ObservableObject {
     /// Takes over a window, and ends its tabs when it closes.
     func attach(to window: NSWindow) {
         self.window = window
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                    SessionStore.shared.moveToFront(self)
+                }
+            }
+            .store(in: &cancellables)
         if let restoredFrame { window.setFrame(from: restoredFrame) }
         restoredFrame = nil
         // Compared here instead of passed as `object:`, which would keep the window alive.
@@ -146,6 +157,7 @@ final class BrowserWindowState: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, let window = self.window, note.object as? NSWindow === window else { return }
                     if !self.isPrivate { SessionStore.shared.unregister(self) }
+                    self.isClosed = true
                     self.tabs.closeAll()
                 }
             }
