@@ -62,15 +62,10 @@ private struct Favicon: View {
     @ObservedObject var tab: BrowserTab
 
     var body: some View {
-        if let url = tab.faviconURL, tab.internalPage == nil {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    image.resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                } else {
-                    placeholder
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        if tab.internalPage == nil, let image = tab.iconData.flatMap(NSImage.init(data:)) {
+            Image(nsImage: image)
+                .resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         } else {
             placeholder
         }

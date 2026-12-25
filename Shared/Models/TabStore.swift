@@ -214,6 +214,7 @@ struct ClosedTab: Identifiable, Hashable, Sendable {
     let id = UUID()
     let url: URL
     let title: String
+    var closedAt: Date = .now
 }
 
 /// Recently closed tabs, most recent first.
@@ -233,7 +234,8 @@ final class ClosedTabList: ObservableObject {
         items.removeAll { $0.id == tab.id }
     }
 
-    func removeAll() {
-        items.removeAll()
+    /// Removes tabs closed since the given date, or all of them when it is nil.
+    func removeAll(since date: Date? = nil) {
+        items.removeAll { date == nil || $0.closedAt >= date! }
     }
 }

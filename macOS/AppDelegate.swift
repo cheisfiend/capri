@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Set up early so a click on a website's notification reaches Capri even at launch.
         _ = WebNotifications.shared
 
+        BrowsingData.clearAppNetworkData()
+
         SettingsStore.shared.$values
             .map(\.appearance)
             .removeDuplicates()
@@ -28,8 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         PendingSaves.flushAll()
         if SettingsStore.shared.values.clearHistoryOnQuit {
-            HistoryStore.shared.clear(since: nil)
-            ClosedTabList.shared.removeAll()
+            BrowsingData.clearHistory(since: nil)
         }
     }
 }

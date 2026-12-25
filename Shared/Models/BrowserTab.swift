@@ -14,7 +14,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     @Published private(set) var title: String = ""
     @Published private(set) var url: URL?
-    @Published private(set) var faviconURL: URL?
+    /// The page's icon, for the tab list.
+    @Published private(set) var iconData: Data?
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published private(set) var isLoading = false
@@ -56,6 +57,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onRequestClose: (@MainActor () -> Void)?
 
     private var observations: [NSKeyValueObservation] = []
+    private var iconURL: URL?
+    private var iconTask: Task<Void, Never>?
 
     /// A tab with no page loaded yet shows the start page.
     var isBlank: Bool { url == nil && !isLoading && internalPage == nil && loadError == nil }
@@ -251,7 +254,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if self.url?.host != webView.url?.host { self.faviconURL = nil }
+                    if self.url?.host != webView.url?.host { self.forgetIcon() }
                     self.url = webView.url
                 }
             },
@@ -289,19 +292,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         """
         webView.evaluateJavaScript(script) { [weak self] result, _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                if let href = result as? String, let icon = URL(string: href) {
-                    self.faviconURL = icon
-                } else if let url = self.url, let host = url.host, let scheme = url.scheme,
-                          scheme == "http" || scheme == "https" {
-                    self.faviconURL = URL(string: "\(scheme)://\(host)/favicon.ico")
-                }
-                // Keep a copy for history and bookmarks, except in private windows.
-                if !self.isPrivate, let icon = self.faviconURL, let page = self.url {
-                    FaviconStore.shared.fetchIcon(at: icon, forPageAt: page)
+                guard let self, let page = self.url, page.scheme == "http" || page.scheme == "https" else { return }
+                if let icon = (result as? String).flatMap(URL.init(string:)) ?? URL(string: "/favicon.ico", relativeTo: page) {
+                    self.loadIcon(at: icon.absoluteURL, forPageAt: page)
                 }
             }
         }
+    }
+
+    private func loadIcon(at icon: URL, forPageAt page: URL) {
+        guard icon != iconURL else { return }
+        iconTask?.cancel()
+        iconURL = icon
+        let generation = BrowsingData.iconGeneration
+        iconTask = Task { [weak self, isPrivate] in
+            let data = await SiteIconLoader.data(at: icon)
+            guard !Task.isCancelled, let self else { return }
+            self.iconData = data
+            // Keep a copy for history and bookmarks, except in private windows.
+            if !isPrivate, let data, generation == BrowsingData.iconGeneration {
+                FaviconStore.shared.save(data, forPageAt: page)
+            }
+        }
+    }
+
+    private func forgetIcon() {
+        iconTask?.cancel()
+        iconTask = nil
+        iconURL = nil
+        iconData = nil
     }
 }
 
