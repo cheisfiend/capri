@@ -16,8 +16,8 @@ final class WebNotifications: NSObject {
 
     private var authorizationRequested = false
 
-    /// Pages that showed a notification, so a click can reach them: notification id → tab.
-    private var owners: [String: WeakTab] = [:]
+    /// Pages that showed a notification, so a click can reach them, by the page's notification id.
+    private var owners: [String: Owner] = [:]
 
     override init() {
         super.init()
@@ -25,13 +25,16 @@ final class WebNotifications: NSObject {
     }
 
     /// The page script, with every site's saved answer built in so `Notification.permission`
-    /// is right as soon as the page starts.
-    static func userScript(for settings: BrowserSettings) -> WKUserScript {
+    /// is right as soon as the page starts. Private windows get no saved answers.
+    static func userScript(for settings: BrowserSettings, isPrivate: Bool) -> WKUserScript {
         var map: [String: String] = [:]
-        for (host, kinds) in settings.sitePermissions {
-            if let decision = kinds[.notifications] { map[host] = decision.rawValue }
+        if settings.allowNotifications && !isPrivate {
+            for (host, kinds) in settings.sitePermissions {
+                if let decision = kinds[.notifications] { map[host] = decision.rawValue }
+            }
         }
-        let defaultValue = settings.allowNotifications ? settings.defaultDecision(for: .notifications).rawValue : "deny"
+        let decision = isPrivate ? settings.privateDecision(for: .notifications) : settings.defaultDecision(for: .notifications)
+        let defaultValue = settings.allowNotifications ? decision.rawValue : "deny"
         let json = (try? String(data: JSONSerialization.data(withJSONObject: map), encoding: .utf8)) ?? "{}"
         let source = shimSource
             .replacingOccurrences(of: "__SITES__", with: json)
@@ -39,8 +42,20 @@ final class WebNotifications: NSObject {
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
     }
 
-    func register(_ tab: BrowserTab, notificationID: String) {
-        owners[notificationID] = WeakTab(tab)
+    /// Takes back a notification, when the page that posted it asks to.
+    func close(notificationID: String, from tab: BrowserTab) {
+        guard let owner = owners[notificationID], owner.tab === tab else { return }
+        owners[notificationID] = nil
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [owner.systemIdentifier])
+    }
+
+    /// Drops what is kept for a closed tab. Private tabs also take their notifications with them.
+    func forget(_ tab: BrowserTab) {
+        let identifiers = owners.values.filter { $0.tab === tab }.map(\.systemIdentifier)
+        owners = owners.filter { $0.value.tab != nil && $0.value.tab !== tab }
+        if tab.isPrivate {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
     }
 
     /// Posts a notification for a site that is allowed to send them.
@@ -61,7 +76,7 @@ final class WebNotifications: NSObject {
         let identifier = tag.map { "\(host)#\($0)" } ?? id
         do {
             try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
-            register(tab, notificationID: id)
+            owners[id] = Owner(tab: tab, systemIdentifier: identifier)
             return true
         } catch {
             return false
@@ -149,9 +164,10 @@ final class WebNotifications: NSObject {
     """#
 }
 
-private struct WeakTab {
+private struct Owner {
     weak var tab: BrowserTab?
-    init(_ tab: BrowserTab) { self.tab = tab }
+    /// What the system knows the notification by.
+    let systemIdentifier: String
 }
 
 extension WebNotifications: UNUserNotificationCenterDelegate {

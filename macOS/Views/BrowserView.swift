@@ -65,7 +65,7 @@ struct BrowserView: View {
 
     private func configure(_ window: NSWindow) {
         guard state.window !== window else { return }
-        state.window = window
+        state.attach(to: window)
 
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

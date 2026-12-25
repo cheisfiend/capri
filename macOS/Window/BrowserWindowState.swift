@@ -45,6 +45,8 @@ final class BrowserWindowState: ObservableObject {
             self?.externalLinks.open(url, from: host, isUserAction: isUserAction, in: self?.window)
         }
 
+        tabs.onCloseLastTab = { [weak self] in self?.window?.close() }
+
         // Clicking a website's notification brings back the tab that sent it.
         NotificationCenter.default.publisher(for: WebNotifications.focusTabNotification)
             .sink { [weak self] note in
@@ -70,10 +72,22 @@ final class BrowserWindowState: ObservableObject {
 
     func closeSelectedTab() {
         guard let tab = tabs.selectedTab else { return }
-        if !tabs.close(tab) {
-            tabs.remember(tab)
-            window?.performClose(nil)
-        }
+        close(tab)
+    }
+
+    /// Closes a tab, and the window with it when it was the only one.
+    func close(_ tab: BrowserTab) {
+        if !tabs.close(tab) { window?.close() }
+    }
+
+    /// Takes over a window, and ends its tabs when it closes.
+    func attach(to window: NSWindow) {
+        self.window = window
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.tabs.closeAll() }
+            }
+            .store(in: &cancellables)
     }
 
     func focusAddress() {

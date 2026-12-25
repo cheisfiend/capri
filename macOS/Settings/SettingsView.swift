@@ -259,8 +259,7 @@ private struct NotificationSettings: View {
                                 get: { site.decision },
                                 set: { store.values.setDecision($0, for: .notifications, host: site.host) }
                             )) {
-                                Text("Allow").tag(PermissionDecision.allow)
-                                Text("Deny").tag(PermissionDecision.deny)
+                                ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
                             }
                             .labelsHidden()
                             .fixedSize()

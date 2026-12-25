@@ -84,9 +84,7 @@ struct SidePanel: View {
                         tab: tab,
                         isSelected: tab.id == state.tabs.selectedTabID,
                         onSelect: { state.tabs.select(tab) },
-                        onClose: {
-                            if !state.tabs.close(tab) { state.window?.performClose(nil) }
-                        }
+                        onClose: { state.close(tab) }
                     )
                 }
             }

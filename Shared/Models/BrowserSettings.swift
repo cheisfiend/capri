@@ -170,6 +170,13 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         return sitePermissions[Self.siteKey(host)]?[kind] ?? defaultDecision(for: kind)
     }
 
+    /// The same for a private window, which never uses what was saved for a site: it asks every
+    /// time, unless the user turned that kind of request off everywhere.
+    func privateDecision(for kind: PermissionKind) -> PermissionDecision {
+        if kind == .notifications && !allowNotifications { return .deny }
+        return defaultDecision(for: kind) == .deny ? .deny : .ask
+    }
+
     mutating func setDecision(_ decision: PermissionDecision?, for kind: PermissionKind, host: String) {
         let key = Self.siteKey(host)
         var site = sitePermissions[key] ?? [:]

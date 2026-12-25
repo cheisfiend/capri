@@ -60,7 +60,7 @@ final class TabStore: ObservableObject {
     private func installUserScripts(for settings: BrowserSettings) {
         let controller = configuration.userContentController
         controller.removeAllUserScripts()
-        controller.addUserScript(WebNotifications.userScript(for: settings))
+        controller.addUserScript(WebNotifications.userScript(for: settings, isPrivate: isPrivate))
         if #unavailable(macOS 27.0, iOS 27.0), settings.globalPrivacyControl {
             // Older WebKit can't send the Sec-GPC header; at least tell scripts.
             controller.addUserScript(WKUserScript(
@@ -91,6 +91,9 @@ final class TabStore: ObservableObject {
 
     /// Opens links meant for other apps; the platform's interface decides how.
     var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
+
+    /// Called when a page closes the only tab, so the window can close with it.
+    var onCloseLastTab: (@MainActor () -> Void)?
 
     // MARK: - Tabs
 
@@ -128,7 +131,7 @@ final class TabStore: ObservableObject {
 
         let wasSelected = tab.id == selectedTabID
         remember(tab)
-        tab.webView.stopLoading()
+        tab.close()
         tabs.remove(at: index)
 
         if wasSelected {
@@ -137,13 +140,23 @@ final class TabStore: ObservableObject {
         return true
     }
 
+    /// Ends every tab when the window closes, keeping them in the recently closed list.
+    func closeAll() {
+        tabs.reversed().forEach(remember)
+        tabs.forEach { $0.close() }
+        settingsObserver = nil
+        ruleListTask?.cancel()
+        // WebKit keeps the controller alive for as long as it has a message handler.
+        configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+
     func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         tabs.reorder(fromOffsets: source, toOffset: destination)
     }
 
     // MARK: - Recently closed
 
-    /// Adds a tab to the recently closed list. Also called for the last tab when its window closes.
+    /// Adds a tab to the recently closed list. Also called for every tab when a window closes.
     func remember(_ tab: BrowserTab) {
         guard let url = tab.url else { return }
         closedTabs.add(ClosedTab(url: url, title: tab.title.isEmpty ? tab.displayTitle : tab.title))
@@ -177,16 +190,28 @@ final class TabStore: ObservableObject {
         tab.onOpenExternalURL = { [weak self] in self?.onOpenExternalURL?($0, $1, $2) }
         tab.onRequestClose = { [weak self, weak tab] in
             guard let self, let tab else { return }
-            self.close(tab)
+            if !self.close(tab) { self.onCloseLastTab?() }
         }
 
-        let position = selectedIndex.map { $0 + 1 } ?? tabs.endIndex
-        tabs.insert(tab, at: position)
+        tabs.insert(tab, at: insertionIndex(select: select))
+        if !select, let selectedTabID { lastBackgroundTab = (opener: selectedTabID, tab: tab.id) }
         if select || selectedTabID == nil {
             selectedTabID = tab.id
         }
         return tab
     }
+
+    /// New tabs go after the selected one. Tabs opened in the background line up behind each
+    /// other, so they keep the order they were opened in.
+    private func insertionIndex(select: Bool) -> Int {
+        if !select, let last = lastBackgroundTab, last.opener == selectedTabID,
+           let index = tabs.firstIndex(where: { $0.id == last.tab }) {
+            return index + 1
+        }
+        return selectedIndex.map { $0 + 1 } ?? tabs.endIndex
+    }
+
+    private var lastBackgroundTab: (opener: BrowserTab.ID, tab: BrowserTab.ID)?
 
     private static func makeConfiguration(isPrivate: Bool) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()

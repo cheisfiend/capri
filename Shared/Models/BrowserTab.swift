@@ -180,17 +180,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         #endif
     }
 
+    // MARK: - Closing
+
+    private(set) var isClosed = false
+
+    /// Stops everything the page is doing and answers whatever it is waiting for, so the tab
+    /// and its web view can be freed. The tab can't be used afterwards.
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        cancelPermissionRequests()
+        iconTask?.cancel()
+        webView.stopLoading()
+        stopCapture()
+        webView.pauseAllMediaPlayback {}
+        if hasPostedNotifications { WebNotifications.shared.forget(self) }
+    }
+
     // MARK: - Permissions
 
     /// Settles a request from saved settings, or queues it for Capri's prompt.
     private func requestPermission(host: String, kinds: [PermissionKind], decide: @escaping (Bool) -> Void) {
         guard !host.isEmpty else { return decide(false) }
-        // A private window never reuses or saves answers, so it always asks.
-        if isPrivate {
-            enqueue(PermissionRequest(host: host, kinds: kinds, handler: decide))
-            return
-        }
-        if let request = PermissionPolicy.evaluate(host: host, kinds: kinds, decide: decide) {
+        // A closed tab can't show a prompt, so nothing would ever answer it.
+        guard !isClosed else { return decide(false) }
+        if let request = PermissionPolicy.evaluate(host: host, kinds: kinds, isPrivate: isPrivate, decide: decide) {
             enqueue(request)
         }
     }
@@ -213,6 +227,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Sites allowed to notify without saving the answer (private windows, or Remember off).
     private var notificationHostsAllowedThisSession: Set<String> = []
+
+    private var hasPostedNotifications = false
 
     /// Stops the camera and microphone.
     func stopCapture() {
@@ -237,9 +253,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             if allowed { notificationHostsAllowedThisSession.insert(host) }
             return (allowed ? "granted" : "denied", nil)
         case "show":
-            let allowed = settings.decision(for: .notifications, host: host) == .allow
+            let allowed = (!isPrivate && settings.decision(for: .notifications, host: host) == .allow)
                 || (settings.allowNotifications && notificationHostsAllowedThisSession.contains(host))
-            guard allowed else { return (false, nil) }
+            guard allowed, !isClosed else { return (false, nil) }
+            hasPostedNotifications = true
             let ok = await WebNotifications.shared.post(
                 title: body["title"] as? String ?? "",
                 body: body["body"] as? String ?? "",
@@ -249,6 +266,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 tab: self
             )
             return (ok, nil)
+        case "close":
+            if hasPostedNotifications, let id = body["id"] as? String {
+                WebNotifications.shared.close(notificationID: id, from: self)
+            }
+            return (nil, nil)
         default:
             return (nil, nil)
         }
