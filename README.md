@@ -71,10 +71,10 @@ Two-finger swipes go back and forward, and pinch zooms.
 
 ## Security and privacy
 
-- **HTTPS-Only mode** (on by default): http pages are tried over https first. If a site has no secure version, Capri explains the risk and lets you continue for that site in that tab only. Addresses on your own network are left alone.
+- **HTTPS-Only mode** (macOS 15.2 or later, on by default): http pages are tried over https first. If a site has no secure version, Capri explains the risk and lets you continue for that site in that tab only. Addresses on your own network are left alone. On older versions of macOS the setting is unavailable and http pages open as they are.
 - **Certificates:** a site whose certificate is expired, untrusted or for the wrong name is blocked with no way to continue. The lock popover shows who the certificate was issued to and by, when it expires, and the full certificate.
 - **Tracker and ad blocking** with WebKit content rule lists, so blocked requests never leave the Mac and pages can't undo it. Blocking can be turned off per site.
-- **Global Privacy Control:** tells sites not to sell or share your data (the `Sec-GPC` header and `navigator.globalPrivacyControl`).
+- **Global Privacy Control:** tells sites not to sell or share your data with `navigator.globalPrivacyControl`, and with the `Sec-GPC` header on macOS 27 and later.
 - **Fraudulent website warnings** (Safe Browsing), and **pop-ups** only when you click.
 - **Enhanced Security** (macOS 26.4+, off by default): runs pages without the JavaScript JIT and with extra memory protection.
 - **Permissions:** Capri's own prompt names the site that asks; answers can be remembered per site. Private windows always ask and remember nothing.
@@ -82,7 +82,7 @@ Two-finger swipes go back and forward, and pinch zooms.
 
 ### Block lists and licenses
 
-Capri's tracker and ad lists (`Shared/Models/ContentBlockers.swift`) are its own short, hand-written lists of well-known tracking and advertising domains, released with Capri's code. No third-party filter list is bundled. EasyList and EasyPrivacy (GPLv3 / CC BY-SA 3.0) and DuckDuckGo's Tracker Radar (CC BY-NC-SA 4.0) were left out because their licenses would place conditions on Capri. If one is added later, its license text and attribution belong in this section.
+Capri's tracker and ad lists (`Shared/Models/ContentBlockers.swift`) are its own short, hand-written lists of well-known tracking and advertising domains, released with Capri's code. No third-party filter list is bundled. Capri is licensed under the GNU GPL v3, so EasyList and EasyPrivacy, which are available under GPLv3, could be added later; their license text and attribution would belong in this section. DuckDuckGo's Tracker Radar (CC BY-NC-SA 4.0) can't, because its non-commercial license isn't compatible with the GPL.
 
 ### Known limits
 
