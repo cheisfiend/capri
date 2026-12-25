@@ -12,6 +12,8 @@
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Capri saves the files you download here.</string>
 	<!-- Lets macOS offer Capri as a web browser, and send it links from other apps. -->
 	<key>CFBundleURLTypes</key>
 	<array>

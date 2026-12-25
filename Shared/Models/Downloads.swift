@@ -100,6 +100,14 @@ final class DownloadManager: NSObject, ObservableObject {
         if let url { try? FileManager.default.removeItem(at: url) }
     }
 
+    private static let noAccessMessage =
+        "Capri can't use your Downloads folder. Allow it in System Settings › Privacy & Security › Files & Folders."
+
+    /// Waits for the user's answer when macOS asks, so never call it on the main thread.
+    nonisolated private static func canUse(_ folder: URL) -> Bool {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil
+    }
+
     /// A name that stays inside the folder and doesn't hide the file.
     static func safeName(_ suggested: String) -> String {
         let name = suggested
@@ -130,14 +138,24 @@ extension DownloadManager: WKDownloadDelegate {
         completionHandler: @escaping @MainActor (URL?) -> Void
     ) {
         guard let item = item(for: download), let folder else { return completionHandler(nil) }
-        // Two downloads can ask for the same name before either file exists.
-        let reserved = Set(items.filter(\.isRunning).compactMap(\.fileURL))
-        let url = Self.freeURL(for: Self.safeName(suggestedFilename), in: folder) {
-            reserved.contains($0) || FileManager.default.fileExists(atPath: $0.path)
+        Task {
+            // The first time, macOS asks the user whether Capri may use the folder. Reading it here,
+            // off the main thread, keeps the rest of Capri working until they answer.
+            let isAllowed = await Task.detached { Self.canUse(folder) }.value
+            guard item.isRunning else { return completionHandler(nil) }
+            guard isAllowed else {
+                finish(item, as: .failed(Self.noAccessMessage))
+                return completionHandler(nil)
+            }
+            // Two downloads can ask for the same name before either file exists.
+            let reserved = Set(items.filter(\.isRunning).compactMap(\.fileURL))
+            let url = Self.freeURL(for: Self.safeName(suggestedFilename), in: folder) {
+                reserved.contains($0) || FileManager.default.fileExists(atPath: $0.path)
+            }
+            item.fileURL = url
+            item.fileName = url.lastPathComponent
+            completionHandler(url)
         }
-        item.fileURL = url
-        item.fileName = url.lastPathComponent
-        completionHandler(url)
     }
 
     func downloadDidFinish(_ download: WKDownload) {

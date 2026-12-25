@@ -59,6 +59,20 @@ final class DownloadTests: CapriTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("note.txt").path))
     }
 
+    func testAFolderThatIsOffLimitsFailsWithAReason() async throws {
+        let server = try await TestServer(pages: [
+            "/data.bin": .init(body: "binary", headers: ["Content-Type": "application/octet-stream"]),
+        ])
+        let closed = folder.appendingPathComponent("closed")
+        try FileManager.default.createDirectory(at: closed, withIntermediateDirectories: true, attributes: [.posixPermissions: 0])
+        let manager = DownloadManager(folder: closed)
+        let tab = makeTab(manager)
+        tab.load(server.url("/data.bin"))
+        await wait("the download to fail") { manager.items.count == 1 && manager.runningCount == 0 }
+        guard case .failed(let reason) = manager.items[0].state else { return XCTFail("\(manager.items[0].state)") }
+        XCTAssertTrue(reason.contains("Downloads folder"), reason)
+    }
+
     func testDownloadLinksAndCancelling() async throws {
         let server = try await TestServer(pages: [
             "/page": .init(body: "<title>Page</title><a id=a href='/slow.txt' download='mine.txt'>x</a>"),
