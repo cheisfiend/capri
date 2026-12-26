@@ -25,6 +25,7 @@ final class CloudTransport: SyncTransport {
     private let onEvent: (Event) -> Void
     private var engine: CKSyncEngine!
     private var isStopped = false
+    private var rounds = SyncRounds()
 
     init(container: String, coordinator: SyncCoordinator, onEvent: @escaping (Event) -> Void) {
         self.coordinator = coordinator
@@ -46,16 +47,33 @@ final class CloudTransport: SyncTransport {
     /// Syncs now, rather than when the system finds it convenient.
     func syncNow() async {
         guard !isStopped else { return }
-        onEvent(.working)
+        // What the server refused before gets another try.
+        save(Array(rounds.unsaved.keys))
+        var kind = SyncRounds.Kind.fetch
         do {
+            begin(.fetch)
             try await engine.fetchChanges()
             guard !isStopped else { return }
             coordinator.finishFirstMerge()
+            end(.fetch)
+            kind = .send
+            begin(.send)
             try await engine.sendChanges()
-            if !isStopped { onEvent(.finished) }
         } catch {
-            if !isStopped { onEvent(.failed(Self.message(for: error))) }
+            rounds.fail(kind, Self.message(for: error))
         }
+        if !isStopped { end(kind) }
+    }
+
+    private func begin(_ kind: SyncRounds.Kind) {
+        rounds.begin(kind)
+        onEvent(.working)
+    }
+
+    /// The engine says that a round is over, not whether it worked.
+    private func end(_ kind: SyncRounds.Kind) {
+        rounds.end(kind)
+        onEvent(rounds.problem.map { .failed($0) } ?? .finished)
     }
 
     // MARK: SyncTransport
@@ -70,6 +88,7 @@ final class CloudTransport: SyncTransport {
 
     func cancel(_ ids: [SyncID]) {
         guard !ids.isEmpty else { return }
+        ids.forEach { rounds.settled($0) }
         engine.state.remove(pendingRecordZoneChanges: ids.flatMap {
             [.saveRecord(Self.recordID($0)), .deleteRecord(Self.recordID($0))]
         })
@@ -82,6 +101,7 @@ final class CloudTransport: SyncTransport {
     private func record(for recordID: CKRecord.ID) -> CKRecord? {
         guard let id = SyncID(name: recordID.recordName), let item = coordinator.outgoing(id) else {
             engine.state.remove(pendingRecordZoneChanges: [.saveRecord(recordID)])
+            SyncID(name: recordID.recordName).map { rounds.settled($0) }
             return nil
         }
         let record = item.system.flatMap(Self.record(fromSystemFields:)) ?? CKRecord(recordType: Self.recordType, recordID: recordID)
@@ -161,10 +181,15 @@ extension CloudTransport: CKSyncEngineDelegate {
             handle(sent, syncEngine)
 
         case .sentDatabaseChanges(let sent):
-            for failure in sent.failedZoneSaves { syncLog.error("Can't make the zone: \(failure.error.localizedDescription, privacy: .public)") }
+            for failure in sent.failedZoneSaves {
+                syncLog.error("Can't make the zone: \(failure.error.localizedDescription, privacy: .public)")
+                rounds.fail(.send, Self.message(for: failure.error))
+            }
 
-        case .willFetchChanges, .willSendChanges: onEvent(.working)
-        case .didFetchChanges, .didSendChanges: onEvent(.finished)
+        case .willFetchChanges: begin(.fetch)
+        case .willSendChanges: begin(.send)
+        case .didFetchChanges: end(.fetch)
+        case .didSendChanges: end(.send)
         case .willFetchRecordZoneChanges, .didFetchRecordZoneChanges: break
         @unknown default: break
         }
@@ -172,7 +197,9 @@ extension CloudTransport: CKSyncEngineDelegate {
 
     private func handle(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, _ engine: CKSyncEngine) {
         for record in sent.savedRecords {
-            if let id = SyncID(name: record.recordID.recordName) { coordinator.didSave(id, system: Self.systemFields(of: record)) }
+            guard let id = SyncID(name: record.recordID.recordName) else { continue }
+            rounds.settled(id)
+            coordinator.didSave(id, system: Self.systemFields(of: record))
         }
         for recordID in sent.deletedRecordIDs { SyncID(name: recordID.recordName).map(coordinator.didDelete) }
 
@@ -188,10 +215,13 @@ extension CloudTransport: CKSyncEngineDelegate {
             case .unknownItem: coordinator.isMissing(id)
             case .networkFailure, .networkUnavailable, .zoneBusy, .serviceUnavailable, .requestRateLimited,
                  .notAuthenticated, .accountTemporarilyUnavailable, .operationCancelled, .batchRequestFailed:
-                break // The engine tries again by itself.
+                // The engine tries again by itself.
+                if ![.operationCancelled, .batchRequestFailed].contains(failure.error.code) {
+                    rounds.fail(.send, Self.message(for: failure.error))
+                }
             default:
                 syncLog.error("Can't save an item: \(failure.error.localizedDescription, privacy: .public)")
-                onEvent(.failed(Self.message(for: failure.error)))
+                rounds.refused(id, Self.message(for: failure.error))
             }
         }
         for (recordID, error) in sent.failedRecordDeletes where [.unknownItem, .zoneNotFound].contains(error.code) {

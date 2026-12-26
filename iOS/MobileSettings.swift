@@ -67,7 +67,7 @@ struct MobileSettings: View {
                 Button("Clear Everything", role: .destructive) { Task { await BrowsingData.eraseAll() } }
             } message: {
                 Text("This signs you out of websites and can't be undone."
-                     + (sync.isOn ? " History is also cleared on your other devices that sync." : ""))
+                     + sync.clearingNote)
             }
         }
     }
