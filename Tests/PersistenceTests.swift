@@ -37,6 +37,52 @@ final class PersistenceTests: CapriTestCase {
         XCTAssertEqual(store.load(), 7)
     }
 
+    func testSteadyChangesAreStillSaved() async {
+        let store = JSONFileStore<Int>(name: "Number", folder: folder)
+        let start = Date.now
+        var number = 0
+        while store.load() == nil, Date.now.timeIntervalSince(start) < 9 {
+            number += 1
+            store.save(number, after: .seconds(1))
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertNotNil(store.load())
+        PendingSaves.flushAll()
+        XCTAssertEqual(store.load(), number)
+    }
+
+    func testDamagedBookmarksComeBackFromTheBackup() throws {
+        let store = BookmarkStore(folder: folder)
+        store.addBookmark(title: "Kept", url: URL(string: "https://example.com")!)
+        store.flush()
+        // Every start keeps the file as it found it.
+        BookmarkStore(folder: folder).flush()
+        let file = try XCTUnwrap(folder).appendingPathComponent("Bookmarks.json")
+        try Data("{".utf8).write(to: file)
+
+        while StorageProblems.shared.current != nil { StorageProblems.shared.dismiss() }
+        let restored = BookmarkStore(folder: folder)
+        XCTAssertEqual(restored.allBookmarks.map(\.title), ["Kept"])
+        XCTAssertFalse(restored.wasLoaded, "So sync doesn't take what is missing for deleted")
+        guard case .damaged("Bookmarks", let copy, true) = StorageProblems.shared.current else {
+            return XCTFail("\(String(describing: StorageProblems.shared.current))")
+        }
+        XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "{")
+        StorageProblems.shared.dismiss()
+        XCTAssertNil(StorageProblems.shared.current)
+    }
+
+    func testAFailedSaveIsReportedOnce() throws {
+        while StorageProblems.shared.current != nil { StorageProblems.shared.dismiss() }
+        let store = JSONFileStore<Int>(name: "Number", folder: folder.appendingPathComponent("gone"))
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("gone"))
+        store.saveNow(1)
+        guard case .notSaved("Number", _) = StorageProblems.shared.current else { return XCTFail("No problem reported") }
+        StorageProblems.shared.dismiss()
+        store.saveNow(2)
+        XCTAssertNil(StorageProblems.shared.current)
+    }
+
     func testSaveNowWinsOverAWaitingSave() async throws {
         let store = JSONFileStore<Int>(name: "Number", folder: folder)
         store.save(1, after: .milliseconds(20))

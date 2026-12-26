@@ -53,7 +53,7 @@ final class BookmarkStore: ObservableObject {
     var wasLoaded: Bool { file.wasLoaded }
 
     init(folder: URL? = nil) {
-        file = JSONFileStore(name: "Bookmarks", folder: folder)
+        file = JSONFileStore(name: "Bookmarks", folder: folder, keepsBackup: true)
         root = file.load() ?? .folder("Bookmarks")
     }
 
