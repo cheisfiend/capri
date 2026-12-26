@@ -7,6 +7,7 @@ struct BrowserScreen: View {
     @ObservedObject var model: BrowserModel
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
+    @ObservedObject private var storage = StorageProblems.shared
 
     var body: some View {
         Group {
@@ -43,6 +44,12 @@ struct BrowserScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: { link in
             Text("\(link.host ?? "A page") wants to open a link in another app.")
+        }
+        .alert("Problem with Capri's Files", isPresented: Binding(get: { storage.current != nil }, set: { if !$0 { storage.dismiss() } }),
+               presenting: storage.current) { _ in
+            Button("OK") {}
+        } message: { problem in
+            Text(problem.message)
         }
     }
 

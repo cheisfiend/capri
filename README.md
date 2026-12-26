@@ -23,6 +23,12 @@ It is built on Apple's system WebKit (`WKWebView`) with a native Swift shell, so
 - **Private by default:** tracker and ad blocking with EasyList and EasyPrivacy, Global Privacy Control, HTTPS-Only mode and private windows.
 - **Sites ask first:** websites can use the camera, microphone, location and notifications only after you allow them.
 
+## Install
+
+Download the disk image from the [latest release](https://github.com/cheisfiend/capri/releases/latest), open it and drag Capri to Applications. You need **macOS 14 Sonoma or later**.
+
+Capri isn't notarized by Apple yet, so macOS blocks its first launch. Try to open it once, then choose **System Settings › Privacy & Security › Open Anyway**. Do this only with a copy from this page. The `.sha256` file next to the disk image is its checksum.
+
 ## Build and run
 
 You need a Mac with **macOS 14 Sonoma or later** and **Xcode 16 or later** (the project uses Xcode 16's folder-synced groups, so new files dropped into `macOS/` or `Shared/` are picked up automatically).
@@ -50,7 +56,7 @@ The **Capri iOS** scheme builds the iPhone and iPad app, for iOS 17 or later. It
 
 iCloud sync and passkeys need permissions from Apple, so they are off in a build you make this way. [Setting up iCloud sync](docs/ICLOUD.md) and [Passwords and passkeys](docs/PASSWORDS.md) say how to get them.
 
-Every push and pull request is built and tested with Xcode 16 and Xcode 27 (`.github/workflows/ci.yml`).
+Pull requests and `main` are set up to be built and tested with Xcode 16 and Xcode 27 on GitHub (`.github/workflows/ci.yml`), but no run has finished so far, because no Mac runner was free. What has been checked, by hand, is Xcode 27.3 on macOS 27.3.1 and the iOS 27.3 simulator. Treat Xcode 16, macOS 14 to 26 and iOS 17 to 26 as untested until the badge above is green.
 
 Some features use APIs that are only in newer SDKs, and are left out when you build with an older Xcode: HTTPS-Only mode needs Xcode 16.2, Liquid Glass needs Xcode 26, and website location, the `Sec-GPC` header and Enhanced Security need Xcode 27.
 
@@ -58,24 +64,24 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 
 - **Side panel:** move the pointer to the left edge of the window and the panel slides in. Move away from it and it slides back out. It also stays open while you type in the address field and while a tab is empty.
 - **Pin the panel:** click the sidebar button in the panel, or press **⌘\\**, to dock it so the page makes room for it. Do it again to go back to auto-hide.
-- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection, the certificate and how much was blocked on the page, and pauses blocking for a site that doesn't work with it. A crossed-out shield in the field marks such a site. As you type, matching open tabs, bookmarks and pages from your history appear under the field: choose one with the arrow keys or Tab and press Return. Nothing you type is sent anywhere until you do. Private windows suggest only their own tabs and your bookmarks.
-- **Tabs:** drag a tab to reorder it. Drop it on the pinned tabs at the top of the panel, or choose **Pin Tab** in its menu, to pin it as just its icon. Pinned tabs come back at every launch, and ⌘W leaves them open. ⇧⌘A searches the open tabs. A speaker shows which tab is playing sound; click it to mute the tab.
+- **Address field:** type a URL, a host like `apple.com`, or anything else to search. The star bookmarks the page; the lock shows the connection, the certificate and how much was blocked on the page, and pauses blocking for a site that doesn't work with it. A crossed-out shield in the field marks such a site. As you type, matching open tabs, bookmarks and pages from your history appear under the field: choose one with the arrow keys or Tab and press Return. Nothing you type is sent anywhere until you do. For text that could be a file name or an address, such as `notes.md`, the list offers both. Private windows suggest only their own tabs and your bookmarks.
+- **Tabs:** drag a tab to reorder it. Drop it on the pinned tabs at the top of the panel, or choose **Pin Tab** in its menu, to pin it as just its icon. Pinned tabs come back at every launch, and ⌘W leaves them open. ⇧⌘A searches the open tabs. A speaker shows which tab is playing sound; click it to mute the tab. With the keyboard, Tab moves to the rows and Space or Return chooses one.
 - **Command palette:** ⌘K opens one field that finds open tabs in every workspace, bookmarks, pages from your history and commands. Arrow keys and Return choose. Private windows leave history out.
-- **Workspaces:** choose **New Workspace…** in the Workspaces menu or the palette. Switch from the row of icons at the foot of the side panel, or with ⌃1 to ⌃9; the first is always the window's own tabs. Pages stay loaded while another workspace is on screen. A workspace is open in one window at a time, and is kept, like a bookmark, until you delete it, also when history is cleared. Move a tab to another one from its menu.
+- **Workspaces:** choose **New Workspace…** in the Workspaces menu or the palette. Switch from the row of icons at the foot of the side panel, or with ⌃1 to ⌃9; the first is always the window's own tabs. Pages stay loaded while another workspace is on screen. A workspace is open in one window at a time, and is kept, like a bookmark, until you delete it, also when history is cleared. After deleting one, **Undo** at the top of the page brings it back. Move a tab to another one from its menu.
 - **Split view:** ⇧⌘\\ opens a second pane; the next page or tab you choose opens there. Click a pane to work in it. Drag the divider to resize the panes, or double-click it to make them equal.
 - **Reader Mode:** a page icon in the address field shows that the page has an article. ⇧⌘R opens it on its own. The button in the corner sets the theme, typeface and text size, and ⌘+ and ⌘- change the size too. Scripts never run in it.
 - **Zoom:** ⌘+ and ⌘- change the size of a website, and Capri remembers it for the site. The address field shows the size when it isn't 100%; click it, or press ⌘0, to go back.
 - **Context menus:** open a link in a new tab or a private window, copy it, save an image to Downloads or somewhere else, or inspect an element.
 - **For developers:** ⌥⌘I opens Web Inspector and ⌥⌘U shows the page's source.
 - **Find in page:** ⌘F opens a small bar at the top of the page. Return or ⌘G goes to the next match, ⇧⌘G to the previous one, and Escape closes it.
-- **Downloads:** files are saved to your Downloads folder and listed at the bottom of the side panel, which slides in for a moment when one starts. From the list you can stop a download, open the file or show it in the Finder. Capri asks before quitting while something is downloading.
+- **Downloads:** files are saved to your Downloads folder and listed at the bottom of the side panel, which slides in for a moment when one starts. From the list you can stop a download, open the file or show it in the Finder. Capri asks before quitting while something is downloading, and before closing a private window that is.
 - **Uploads:** a website's file button opens the standard macOS file picker.
 - **Messages from websites:** alerts, confirmations and prompts appear over the page that sent them and name the site. Other tabs keep working, and a page that keeps asking can be silenced.
 - **Reopening tabs:** windows and tabs from last time come back at launch, and each tab loads when you first select it. Private windows never come back. You can turn this off in General settings, and it is off while history is cleared on quit.
 - **Default browser:** choose **Make Capri the Default…** in General settings. Links from other apps then open in the front window, never in a private one.
 - **History:** the History menu lists the last six pages and a Recently Closed submenu. **Show All History** opens a page grouped by day, with search, removing single pages and clearing the last hour, today, today and yesterday, or everything.
-- **Bookmarks:** the Bookmarks menu shows every bookmark, with folders as submenus. The Bookmarks page has a folder sidebar and tags, and lets you add, edit, rename, tag, move (menu or drag onto a folder), reorder, sort and delete. **Import Bookmarks…** reads a file exported from another browser into a folder of its own; **Export Bookmarks…** writes one that other browsers can read.
-- **Passwords:** Capri keeps no passwords. Click a sign-in field and choose **Edit › AutoFill › Passwords…** to fill one in from Apple Passwords.
+- **Bookmarks:** the Bookmarks menu shows every bookmark, with folders as submenus. The Bookmarks page has a folder sidebar and tags, and lets you add, edit, rename, tag, move (menu or drag onto a folder), reorder, sort and delete. ⌘Z on that page brings back what you deleted. **Import Bookmarks…** reads a file exported from another browser into a folder of its own; **Export Bookmarks…** writes one that other browsers can read.
+- **Passwords:** Capri keeps no passwords. Click a sign-in field and choose **Edit › AutoFill › Passwords…** to fill one in from Apple Passwords. When a website itself asks for a name and password before showing anything, Capri's own sheet names the website and says so if the connection isn't secure.
 - **iCloud sync:** off until you turn it on in Settings, in a build that is set up for it. Bookmarks, history, workspaces and most settings then stay the same on your devices.
 - **Private windows:** ⇧⌘N. The panel turns purple. Nothing is saved to history, and cookies and site data live only in memory until the window closes.
 - **Settings (⌘,):**
@@ -108,6 +114,8 @@ Some features use APIs that are only in newer SDKs, and are left out when you bu
 | ⌃1 to ⌃9 | Go to a workspace (⌃1 is the window's own tabs) |
 | ⌃⌘← / ⌃⌘→ | Previous / next workspace |
 | ⌘R | Reload |
+| ⌥⌘R | Reload without the cache |
+| ⌘. | Stop loading |
 | ⌘+ / ⌘- / ⌘0 | Zoom in / out / actual size |
 | ⌘F | Find in page |
 | ⌘G / ⇧⌘G | Next / previous match |
@@ -131,7 +139,6 @@ Two-finger swipes go back and forward, and pinch zooms.
 - **Enhanced Security** (macOS 26.4+, off by default): runs pages without the JavaScript JIT and with extra memory protection.
 - **Permissions:** Capri's own prompt names the site that asks; answers can be remembered per site. Private windows always ask and remember nothing.
 - **Sandboxed** with the hardened runtime. Entitlements: outgoing network, user-selected files (to upload, and to save images where you choose), the Downloads folder, printing, camera, microphone and location. App Transport Security is relaxed for web content only (`NSAllowsArbitraryLoadsInWebContent`), so you can choose to open http sites; Capri's own requests stay https-only.
-
 - **iCloud sync** uses your own private iCloud database. What is in bookmarks, history, workspaces and settings goes in encrypted fields. Passwords, cookies, downloads, private windows and website permissions never sync.
 
 ### Block lists and licenses
@@ -159,9 +166,8 @@ WebKit has no public way to tell that a page is playing sound, to mute it, to op
 - WKWebView has no public API for `window.print()` or for a page's "leave this page?" warning, so neither does anything. ⌘P prints any page.
 - Find in page can't show how many matches there are, because WebKit doesn't report it.
 - The count of blocked requests doesn't include elements that were only hidden.
-
 - With iCloud sync, a workspace that is open in a window takes over changes from other devices once it is closed there. If two devices change the same bookmark, the later change wins.
-- On iPhone and iPad, websites can't send notifications, and split view, tags and per-site settings are only on the Mac for now.
+- On iPhone and iPad, websites can't send notifications, and split view, tags and pausing blocking for a site are only on the Mac for now. Websites you always allow to use the camera, microphone or location are listed in Settings › Websites, where you can take that back.
 
 ## Project layout
 
@@ -173,6 +179,7 @@ Capri-iOS-Info.plist    The same for iPhone and iPad
 Signing/                Entitlements for builds with iCloud
 Shared/                 Platform-independent code, used by both apps
   Models/BrowserTab     One tab: a WKWebView, its state, navigation and permission handling
+  Models/BrowserStores  The stores a window's tabs work with
   Models/TabStore       The ordered tabs of a window, the selection, closed tabs
   Models/WorkspaceStore  Named sets of tabs, shared by all windows
   Models/ReaderMode     Finding a page's article and showing it on its own
@@ -182,6 +189,7 @@ Shared/                 Platform-independent code, used by both apps
   Models/PageSource     The source of a page, as the server sent it
   Models/SessionStore   The windows and tabs to reopen at launch
   Models/HistoryStore   Visited pages
+  Models/HistorySection  Visits grouped by day
   Models/FaviconStore   Site icons
   Models/SiteIcon       Choosing the best of the icons a page offers
   Models/Downloads      Saving files, and the downloads list
@@ -201,10 +209,13 @@ Shared/                 Platform-independent code, used by both apps
   Sync/SyncCoordinator  Finds what changed, and settles it when two devices changed the same thing
   Sync/BookmarkRecord   The bookmark tree as separate records, and back
   Sync/CloudTransport   Sends and fetches records with CloudKit's CKSyncEngine
+  Sync/SyncRounds       Whether the last sync really worked
   Sync/CloudSync        Sync as Settings shows it
   Utilities/AppCapabilities  Which permissions from Apple this build has
   Utilities/Passkeys    Asking to use passkeys on websites
   Utilities/AddressResolver  Turns typed text into a URL or a search
+  Utilities/TopLevelDomains  Every top-level domain, to tell addresses from file names
+  Utilities/UserAgent   The browser version websites see, taken from the installed Safari
   Utilities/PageZoom      Zoom steps, and zoom in private windows
   Utilities/WebKitExtras  Everything Capri does with non-public WebKit methods
   Utilities/WebFeatures   Which WebKit features this Mac and SDK offer
@@ -216,7 +227,11 @@ macOS/                  The macOS app
   Settings/                  The Settings window
   Resources/                 App icon (AppIcon.icon, and PNGs for Xcode 16) and accent color
 iOS/                    The iPhone and iPad app, in SwiftUI
+Config/                 Capri.xcconfig, with the version and what else every target shares
 Tests/                  Unit tests for Shared/
+AppTests/               Tests that run inside the Mac app, with files of their own
+MobileTests/            The same for iPhone and iPad
+TestSupport/            What the tests share
 scripts/                package.sh makes the disk image; render-app-icon.swift redraws the icon PNGs;
                         update-block-lists.sh refreshes the built-in lists
 docs/                   How to release, set up iCloud and passkeys, and the release notes
@@ -226,4 +241,4 @@ The side panel's behaviour lives in `macOS/Window/SidePanelController.swift`. It
 
 ## Status
 
-Early development: version 0.7.
+Early development: version 0.7.1.
