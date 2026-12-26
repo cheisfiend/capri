@@ -16,6 +16,10 @@ final class DownloadItem: ObservableObject, Identifiable {
     @Published fileprivate(set) var progress: Double?
     /// Where the file is, or will be.
     fileprivate(set) var fileURL: URL?
+    /// Where it is until it is complete, when it will replace a file that is still there.
+    fileprivate var temporaryURL: URL?
+    /// What to delete when the download doesn't finish.
+    fileprivate var partialURL: URL? { temporaryURL?.deletingLastPathComponent() ?? fileURL }
 
     /// Asks the user where to save the file, given its name. Without it, the file goes to Downloads.
     fileprivate var chooseDestination: ((String) async -> URL?)?
@@ -77,7 +81,7 @@ final class DownloadManager: NSObject, ObservableObject {
         guard item.isRunning else { return }
         let download = item.download
         finish(item, as: .cancelled)
-        download?.cancel { [fileURL = item.fileURL] _ in Self.removePartialFile(at: fileURL) }
+        download?.cancel { [partialURL = item.partialURL] _ in Self.removePartialFile(at: partialURL) }
     }
 
     /// Takes an item off the list, cancelling it if it is still running. The file stays.
@@ -160,11 +164,22 @@ extension DownloadManager: WKDownloadDelegate {
                     remove(item)
                     return completionHandler(nil)
                 }
-                // The save panel has already asked about replacing the file, and WebKit won't.
-                try? FileManager.default.removeItem(at: url)
                 item.fileURL = url
                 item.fileName = url.lastPathComponent
-                completionHandler(url)
+                // The save panel has already asked about replacing the file, but it stays until the
+                // new one is complete.
+                if FileManager.default.fileExists(atPath: url.path) {
+                    do {
+                        item.temporaryURL = try FileManager.default
+                            .url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+                            .appendingPathComponent(url.lastPathComponent)
+                    } catch {
+                        item.fileURL = nil
+                        finish(item, as: .failed(error.localizedDescription))
+                        return completionHandler(nil)
+                    }
+                }
+                completionHandler(item.temporaryURL ?? url)
             }
             return
         }
@@ -191,6 +206,19 @@ extension DownloadManager: WKDownloadDelegate {
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = item(for: download) else { return }
+        if let temporary = item.temporaryURL, let url = item.fileURL {
+            defer { Self.removePartialFile(at: temporary.deletingLastPathComponent()) }
+            do {
+                // On its own when the old file is gone by now.
+                if FileManager.default.fileExists(atPath: url.path) {
+                    _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary, options: .usingNewMetadataOnly)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: url)
+                }
+            } catch {
+                return finish(item, as: .failed(error.localizedDescription))
+            }
+        }
         #if os(macOS)
         // Marks the file as coming from the internet, so macOS checks it before it is opened.
         if var url = item.fileURL {
@@ -208,7 +236,7 @@ extension DownloadManager: WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard let item = item(for: download) else { return }
-        Self.removePartialFile(at: item.fileURL)
+        Self.removePartialFile(at: item.partialURL)
         finish(item, as: .failed(error.localizedDescription))
     }
 }
