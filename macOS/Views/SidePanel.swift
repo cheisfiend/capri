@@ -174,9 +174,9 @@ private struct NavigationButtons: View {
             .disabled(!tab.canGoForward)
         PanelIconButton(
             systemName: tab.isLoading ? "xmark" : "arrow.clockwise",
-            help: tab.isLoading ? "Stop" : "Reload (⌘R)"
+            help: tab.isLoading ? "Stop (⌘.)" : "Reload (⌘R)"
         ) {
-            tab.reload()
+            tab.reloadOrStop()
         }
         .disabled(tab.url == nil || tab.internalPage != nil)
     }

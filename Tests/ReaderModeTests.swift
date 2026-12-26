@@ -79,6 +79,22 @@ final class ReaderModeTests: CapriTestCase {
         XCTAssertEqual(store.tabs.count, 1)
     }
 
+    func testAnArticleThatFailsToShowCanBeTriedAgain() async throws {
+        let (tab, _, _) = try await tab(Self.article)
+        async let opened = tab.toggleReader()
+        await wait("the article to load") { tab.reader.loading != nil }
+        tab.reader.webViewWebContentProcessDidTerminate(try XCTUnwrap(tab.reader.loading))
+        let wasOpened = await opened
+        XCTAssertFalse(wasOpened, "So the window says so")
+        XCTAssertFalse(tab.reader.isActive)
+
+        let again = await tab.toggleReader()
+        XCTAssertTrue(again)
+        XCTAssertTrue(tab.reader.isActive)
+        tab.reader.webViewWebContentProcessDidTerminate(try XCTUnwrap(tab.reader.webView))
+        XCTAssertTrue(tab.visibleWebView === tab.webView)
+    }
+
     func testPagesWithoutAnArticle() async throws {
         let links = (1...60).map { "<li><a href='/\($0)'>A headline about something, somewhere, number \($0)</a></li>" }.joined()
         let (tab, _, _) = try await tab("<title>Front</title><ul>\(links)</ul><p>Short text here, nothing more to read.</p>")

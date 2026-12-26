@@ -161,7 +161,7 @@ private struct TabPage: View {
                 if !model.isPrivate {
                     Button("Always Allow") { tab.answer(request, allowed: true, remember: true) }
                 }
-                Button("Don't Allow", role: .cancel) { tab.answer(request, allowed: false, remember: !model.isPrivate) }
+                Button("Don't Allow", role: .cancel) { tab.answer(request, allowed: false, remember: false) }
             } message: { Text("\($0.host) wants to \($0.phrase).") }
     }
 
@@ -255,6 +255,9 @@ private struct ErrorScreen: View {
                 if let url = error.insecureURL {
                     Button("Continue (Not Secure)") { tab.loadInsecurely(url) }
                 } else if !error.isCertificateProblem {
+                    if let text = error.searchText, let url = AddressResolver.searchURL(for: text) {
+                        Button("Search Instead") { tab.load(url) }
+                    }
                     Button("Try Again") { tab.reload() }
                 }
             }

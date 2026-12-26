@@ -58,6 +58,48 @@ final class TabStoreTests: CapriTestCase {
         await wait("the tab to be freed") { tab == nil && webView == nil }
     }
 
+    func testAWorkspaceInTheBackgroundKeepsItsTabsToItself() async throws {
+        let server = try await TestServer(pages: ["/a": .init(body: "<title>Alpha</title>"), "/b": .init(body: "<title>Beta</title>")])
+        let store = TabStore(initialURL: server.url("/a"))
+        let opener = store.tabs[0]
+        await wait("the page") { opener.committedURL != nil && !opener.isLoading }
+        store.newWorkspace(name: "Work", symbol: "folder")
+        let work = store.workspaceID, shown = store.selectedTabID
+
+        let child = opener.webView(opener.webView, createWebViewWith: WKWebViewConfiguration(), for: WKNavigationAction(), windowFeatures: WKWindowFeatures())
+        XCTAssertNotNil(child)
+        XCTAssertEqual(store.workspaceID, work)
+        XCTAssertEqual(store.selectedTabID, shown)
+        XCTAssertEqual(store.tabs.count, 1)
+        XCTAssertEqual(store.allTabs.count, 3)
+
+        store.closedTabs.removeAll()
+        XCTAssertTrue(store.close(opener))
+        XCTAssertEqual(store.closedTabs.items.map(\.url), [server.url("/a")])
+        store.open(workspace: nil)
+        XCTAssertTrue(store.tabs.contains { $0.webView === child })
+        store.closeAll()
+    }
+
+    func testDownloadsInPrivateWindowsCountAsRunning() async throws {
+        let server = try await TestServer(pages: [
+            "/file.bin": .init(body: "x", headers: ["Content-Type": "application/octet-stream"], delay: 2),
+        ])
+        let store = TabStore(isPrivate: true)
+        store.tabs[0].download(server.url("/file.bin")) { [folder] _ in folder!.appendingPathComponent("file.bin") }
+        await wait("the download to start") { TabStore.runningDownloads == 1 }
+        XCTAssertEqual(DownloadManager.shared.runningCount, 0)
+        store.closeAll()
+        XCTAssertEqual(TabStore.runningDownloads, 0)
+    }
+
+    func testNotificationsCarryThePageToOpenAgain() {
+        let page = URL(string: "https://example.com/chat")!
+        XCTAssertEqual(WebNotifications.page(in: WebNotifications.userInfo(id: "1", page: page)), page)
+        XCTAssertNil(WebNotifications.page(in: WebNotifications.userInfo(id: "2", page: nil)), "Private tabs leave no address")
+        XCTAssertNil(WebNotifications.page(in: WebNotifications.userInfo(id: "3", page: URL(string: "file:///etc/hosts"))))
+    }
+
     func testPagesCantAskToNotifyWithoutAClick() async throws {
         let server = try await TestServer(pages: ["/a": .init(body: "<title>Alpha</title>")])
         let store = TabStore(initialURL: server.url("/a"), isPrivate: true)

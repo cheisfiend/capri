@@ -4,6 +4,10 @@ import SwiftUI
 /// A page's alert, confirm or prompt, over the page that opened it. Other tabs stay usable.
 struct PageDialogView: View {
     let dialog: PageDialog
+    /// The page's pane is the selected one, so key presses are meant for it.
+    let isSelected: Bool
+    /// Takes the keyboard from the page, if the page has it.
+    let takeFocus: () -> Bool
     let answer: (_ accepted: Bool, _ text: String, _ stopMore: Bool) -> Void
 
     @State private var text: String
@@ -11,8 +15,11 @@ struct PageDialogView: View {
     @State private var messageHeight: CGFloat = 16
     @FocusState private var isTextFocused: Bool
 
-    init(dialog: PageDialog, answer: @escaping (_ accepted: Bool, _ text: String, _ stopMore: Bool) -> Void) {
+    init(dialog: PageDialog, isSelected: Bool, takeFocus: @escaping () -> Bool,
+         answer: @escaping (_ accepted: Bool, _ text: String, _ stopMore: Bool) -> Void) {
         self.dialog = dialog
+        self.isSelected = isSelected
+        self.takeFocus = takeFocus
         self.answer = answer
         if case .prompt(let defaultText) = dialog.kind {
             _text = State(initialValue: defaultText)
@@ -74,10 +81,9 @@ struct PageDialogView: View {
             .frame(width: 400)
             .panelGlass(cornerRadius: 16, isFloating: true)
         }
-        .onAppear {
+        .onChange(of: isSelected, initial: true) {
             // The page can't take key presses now, so Return and Escape have to come here.
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            isTextFocused = isPrompt
+            if isSelected, takeFocus() { isTextFocused = isPrompt }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Message from the page")

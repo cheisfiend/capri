@@ -22,6 +22,8 @@ final class BrowserModel: ObservableObject {
     private let normalTabs: TabStore
     /// Made when the user goes private, and gone with everything in it when the last tab closes.
     @Published private var privateTabs: TabStore?
+    /// Off while a link from another app shows in the normal tabs. The private ones stay open.
+    @Published private var showsPrivate = false
 
     @Published var sheet: Sheet?
     /// The side panel, where the screen is wide enough for one.
@@ -48,8 +50,8 @@ final class BrowserModel: ObservableObject {
         }
     }
 
-    var isPrivate: Bool { privateTabs != nil }
-    var tabs: TabStore { privateTabs ?? normalTabs }
+    var isPrivate: Bool { showsPrivate && privateTabs != nil }
+    var tabs: TabStore { isPrivate ? privateTabs ?? normalTabs : normalTabs }
     var selectedTab: BrowserTab? { tabs.selectedTab }
 
     private func connect(_ tabs: TabStore) {
@@ -67,9 +69,10 @@ final class BrowserModel: ObservableObject {
     }
 
     func close(_ tab: BrowserTab) {
-        let tabs = self.tabs
+        // A page can close itself while the other tabs are on screen.
+        let tabs = privateTabs.flatMap { $0.allTabs.contains { $0 === tab } ? $0 : nil } ?? normalTabs
         if tabs.close(tab) { return }
-        if isPrivate { return leavePrivate() }
+        if tabs === privateTabs { return leavePrivate() }
         // There is always a tab to come back to.
         tabs.newTab()
         tabs.close(tab)
@@ -85,6 +88,7 @@ final class BrowserModel: ObservableObject {
     }
 
     func enterPrivate() {
+        showsPrivate = true
         guard privateTabs == nil else { return }
         let tabs = TabStore(isPrivate: true)
         connect(tabs)
@@ -97,7 +101,18 @@ final class BrowserModel: ObservableObject {
         let tabs = privateTabs
         privateObserver = nil
         privateTabs = nil
+        showsPrivate = false
         tabs?.closeAll()
+    }
+
+    /// Opens a link from another app. That app isn't private, so the link never joins private tabs.
+    func openFromOtherApp(_ url: URL) {
+        guard ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+        if isPrivate {
+            showsPrivate = false
+            show(notice: "Your Private Tabs Are Still Open")
+        }
+        open(url)
     }
 
     /// Opens a page in the current tab if it is empty, else in a new one.

@@ -37,10 +37,14 @@ struct CommandPalette: View {
     }
 
     private func row(for suggestion: AddressSuggestion) -> SearchRow {
+        if suggestion.source == .search {
+            return SearchRow(id: suggestion.id, icon: .symbol("magnifyingglass"), title: suggestion.title,
+                             detail: SettingsStore.shared.values.searchEngine.title) { state.openFromPalette(suggestion) }
+        }
         let place = switch suggestion.source {
         case .tab: "Open Tab"
         case .bookmark: "Bookmark"
-        case .history: "History"
+        case .history, .search: "History"
         }
         return SearchRow(
             id: suggestion.id, icon: .site(suggestion.url), title: suggestion.title,

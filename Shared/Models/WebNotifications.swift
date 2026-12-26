@@ -57,7 +57,7 @@ final class WebNotifications: NSObject {
     }
 
     /// Posts a notification for a site that is allowed to send them.
-    func post(title: String, body: String, tag: String?, host: String, id: String, tab: BrowserTab) async -> Bool {
+    func post(title: String, body: String, tag: String?, host: String, id: String, isSilent: Bool, tab: BrowserTab) async -> Bool {
         let center = UNUserNotificationCenter.current()
         if !authorizationRequested {
             authorizationRequested = true
@@ -67,9 +67,9 @@ final class WebNotifications: NSObject {
         content.title = title.isEmpty ? host : title
         content.subtitle = title.isEmpty ? "" : host
         content.body = body
-        content.sound = .default
+        if !isSilent { content.sound = .default }
         content.threadIdentifier = host
-        content.userInfo = ["notificationID": id, "tabID": tab.id.uuidString]
+        content.userInfo = Self.userInfo(id: id, page: tab.isPrivate ? nil : tab.committedURL)
         // A tag replaces an earlier notification with the same tag from the same site.
         let identifier = tag.map { "\(host)#\($0)" } ?? id
         do {
@@ -79,6 +79,32 @@ final class WebNotifications: NSObject {
         } catch {
             return false
         }
+    }
+
+    /// What a notification carries: enough to find the page that posted it, or to open it again.
+    static func userInfo(id: String, page: URL?) -> [String: String] {
+        var info = ["notificationID": id]
+        info["page"] = page?.absoluteString
+        return info
+    }
+
+    static func page(in info: [String: String]) -> URL? {
+        info["page"].flatMap(URL.init).flatMap { ["http", "https"].contains($0.scheme) ? $0 : nil }
+    }
+
+    /// Opens a page whose tab is gone; the app decides where.
+    var onOpenPage: (@MainActor (URL) -> Void)?
+
+    /// Goes back to the page a clicked notification came from.
+    func open(_ info: [String: String]) {
+        guard let id = info["notificationID"] else { return }
+        guard let tab = owners[id]?.tab else {
+            if let page = Self.page(in: info) { onOpenPage?(page) }
+            return
+        }
+        NotificationCenter.default.post(name: Self.focusTabNotification, object: tab)
+        let escaped = id.replacingOccurrences(of: "\"", with: "")
+        tab.webView.evaluateJavaScript("window.__capriNotificationClicked && window.__capriNotificationClicked(\"\(escaped)\")")
     }
 
     // The page script. Runs in every frame before the page's own scripts.
@@ -115,7 +141,7 @@ final class WebNotifications: NSObject {
           this.__fire = fire;
           if (permission !== "granted") { setTimeout(() => fire("error")); return; }
           live.set(id, this);
-          handler.postMessage({ action: "show", id, title: this.title, body: this.body, tag: this.tag })
+          handler.postMessage({ action: "show", id, title: this.title, body: this.body, tag: this.tag, silent: this.silent })
             .then((ok) => fire(ok ? "show" : "error"), () => fire("error"));
         }
         close() {
@@ -179,13 +205,7 @@ extension WebNotifications: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let info = response.notification.request.content.userInfo
-        guard let id = info["notificationID"] as? String else { return }
-        await MainActor.run {
-            guard let tab = self.owners[id]?.tab else { return }
-            NotificationCenter.default.post(name: Self.focusTabNotification, object: tab)
-            let escaped = id.replacingOccurrences(of: "\"", with: "")
-            tab.webView.evaluateJavaScript("window.__capriNotificationClicked && window.__capriNotificationClicked(\"\(escaped)\")")
-        }
+        let info = response.notification.request.content.userInfo as? [String: String] ?? [:]
+        await MainActor.run { self.open(info) }
     }
 }

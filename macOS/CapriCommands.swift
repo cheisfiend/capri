@@ -71,6 +71,12 @@ struct CapriCommands: Commands {
             Button("Reload Page") { window?.reload() }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(window?.selectedTab?.url == nil)
+            Button("Reload Without Cache") { window?.reloadWithoutCache() }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(window?.selectedTab?.url == nil)
+            Button("Stop Loading") { window?.stopLoading() }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(window?.selectedTab?.isLoading != true)
 
             Divider()
 

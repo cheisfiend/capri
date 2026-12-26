@@ -217,6 +217,7 @@ final class TabStore: ObservableObject {
         guard tabs.contains(where: { $0 === tab }) else {
             // A page in a workspace that isn't on screen closed itself.
             for id in Array(parked.keys) where parked[id]?.tabs.contains(where: { $0 === tab }) == true {
+                remember(tab)
                 parked[id]?.tabs.removeAll { $0 === tab }
                 tab.close()
             }
@@ -251,6 +252,11 @@ final class TabStore: ObservableObject {
         let wasSelected = tab.id == selectedTabID
         tabs.remove(at: index)
         if wasSelected { select(index: min(index, tabs.count - 1)) }
+    }
+
+    /// Downloads still running in any window, private ones included.
+    static var runningDownloads: Int {
+        DownloadManager.shared.runningCount + openStores.filter(\.isPrivate).reduce(0) { $0 + $1.downloads.runningCount }
     }
 
     /// Ends every tab when the window closes, keeping them in the recently closed list.
@@ -516,16 +522,27 @@ final class TabStore: ObservableObject {
         return tab
     }
 
+    /// Adds a tab a page opened. One from a workspace that isn't on screen stays with its opener.
+    private func insert(_ child: BrowserTab, openedBy opener: BrowserTab?) {
+        for (id, set) in parked {
+            guard let index = set.tabs.firstIndex(where: { $0 === opener }) else { continue }
+            connect(child)
+            parked[id]?.tabs.insert(child, at: max(index + 1, set.tabs.filter(\.isPinned).count))
+            return
+        }
+        insert(child, select: true)
+    }
+
     /// Routes what a tab asks for to the window.
     private func connect(_ tab: BrowserTab) {
         tab.onSessionChange = { [weak self] in self?.onSessionChange?() }
-        tab.onRequestNewTab = { [weak self] configuration, _ in
+        tab.onRequestNewTab = { [weak self, weak tab] configuration, _ in
             guard let self else { return nil }
             // WebKit's configuration comes with the opener's controller.
             configuration.userContentController = self.makeContentController()
             let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
             child.isOpenedByPage = true
-            self.insert(child, select: true)
+            self.insert(child, openedBy: tab)
             return child.webView
         }
         tab.whenReady = { [weak self] in await self?.rulesReady() }

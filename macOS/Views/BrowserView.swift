@@ -237,8 +237,14 @@ private struct PagePanes: View {
             .frame(width: Self.dividerWidth)
             .contentShape(Rectangle().inset(by: -2))
             .onHover { inside in
+                guard inside != isHoveringDivider else { return }
                 isHoveringDivider = inside
                 if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .onDisappear {
+                // Closed with a shortcut while the pointer was on it.
+                if isHoveringDivider { NSCursor.pop() }
+                isHoveringDivider = false
             }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("panes"))
@@ -301,13 +307,14 @@ private struct PageView: View {
 
             if let error = tab.loadError, tab.internalPage == nil {
                 ErrorPage(error: error, tryAgain: { tab.reload() }, goBack: { tab.dismissError() },
-                          continueInsecurely: { tab.loadInsecurely($0) })
+                          continueInsecurely: { tab.loadInsecurely($0) },
+                          search: { AddressResolver.searchURL(for: $0).map(tab.load) })
                     .safeAreaPadding(.leading, panelInset)
                     .transition(.opacity)
             }
 
             if let dialog = tab.dialogs.first, tab.internalPage == nil {
-                PageDialogView(dialog: dialog) { accepted, text, stopMore in
+                PageDialogView(dialog: dialog, isSelected: isSelected, takeFocus: { state.takeFocus(from: tab) }) { accepted, text, stopMore in
                     tab.answer(dialog, accepted: accepted, text: text, stopMore: stopMore)
                     if tab.dialogs.isEmpty { state.focusWebView() }
                 }
@@ -316,7 +323,7 @@ private struct PageView: View {
             }
 
             if let request = tab.signInRequests.first, tab.internalPage == nil {
-                SignInView(request: request) { user, password in
+                SignInView(request: request, isSelected: isSelected, takeFocus: { state.takeFocus(from: tab) }) { user, password in
                     tab.signIn(request, user: user, password: password)
                 } onCancel: {
                     tab.declineSignIn(request)

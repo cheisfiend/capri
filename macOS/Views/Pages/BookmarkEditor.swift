@@ -9,14 +9,22 @@ struct BookmarkDraft: Identifiable {
     var address: String
     var folderID: BookmarkNode.ID?
     var tags: [String] = []
+    /// The address as saved, which may be of a kind that can't be typed.
+    var savedURL: URL?
+
+    /// The address to save, or nil while the text isn't one. A search is never what is meant here.
+    var url: URL? {
+        if let savedURL, address == savedURL.absoluteString { return savedURL }
+        return AddressResolver.address(for: address)
+    }
 
     /// A draft for the page on screen: editing its bookmark if it has one, else adding one.
     @MainActor
     static func forPage(url: URL, title: String) -> BookmarkDraft {
         let store = BookmarkStore.shared
         if let existing = store.bookmark(for: url) {
-            return BookmarkDraft(existingID: existing.id, title: existing.title, address: url.absoluteString,
-                                 folderID: store.parent(of: existing.id)?.id, tags: existing.tags)
+            return BookmarkDraft(existingID: existing.id, title: existing.title, address: (existing.url ?? url).absoluteString,
+                                 folderID: store.parent(of: existing.id)?.id, tags: existing.tags, savedURL: existing.url)
         }
         return BookmarkDraft(title: title, address: url.absoluteString, folderID: store.root.id)
     }
@@ -25,7 +33,7 @@ struct BookmarkDraft: Identifiable {
     static func forExisting(_ node: BookmarkNode) -> BookmarkDraft {
         let store = BookmarkStore.shared
         return BookmarkDraft(existingID: node.id, title: node.title, address: node.url?.absoluteString ?? "",
-                      folderID: store.parent(of: node.id)?.id, tags: node.tags)
+                             folderID: store.parent(of: node.id)?.id, tags: node.tags, savedURL: node.url)
     }
 }
 
@@ -36,7 +44,8 @@ struct BookmarkEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var isEditing: Bool { draft.existingID != nil }
-    private var resolvedURL: URL? { AddressResolver.url(for: draft.address) }
+    /// A tag typed without pressing Return, which still counts when saving.
+    @State private var pendingTag = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -56,7 +65,7 @@ struct BookmarkEditorSheet: View {
                     }
                 }
                 LabeledContent("Tags") {
-                    TagEditor(tags: $draft.tags, suggestions: store.allTags)
+                    TagEditor(tags: $draft.tags, newTag: $pendingTag, suggestions: store.allTags)
                 }
             }
             .formStyle(.columns)
@@ -73,7 +82,7 @@ struct BookmarkEditorSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(isEditing ? "Save" : "Add") { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(resolvedURL == nil)
+                    .disabled(draft.url == nil)
             }
         }
         .padding(20)
@@ -81,7 +90,8 @@ struct BookmarkEditorSheet: View {
     }
 
     private func save() {
-        guard let url = resolvedURL else { return }
+        guard let url = draft.url else { return }
+        draft.tags.add(typed: pendingTag)
         let folder = draft.folderID ?? store.root.id
         if let id = draft.existingID {
             store.rename(id, to: draft.title)
@@ -99,8 +109,8 @@ struct BookmarkEditorSheet: View {
 /// and existing tags to pick from.
 struct TagEditor: View {
     @Binding var tags: [String]
+    @Binding var newTag: String
     var suggestions: [String] = []
-    @State private var newTag = ""
 
     private var unusedSuggestions: [String] {
         suggestions.filter { suggestion in !tags.contains { $0.caseInsensitiveCompare(suggestion) == .orderedSame } }
@@ -133,11 +143,18 @@ struct TagEditor: View {
     }
 
     private func addTyped() {
-        let parts = newTag.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        for part in parts where !part.isEmpty && !tags.contains(where: { $0.caseInsensitiveCompare(part) == .orderedSame }) {
-            tags.append(part)
-        }
+        tags.add(typed: newTag)
         newTag = ""
+    }
+}
+
+private extension [String] {
+    /// Adds the tags in a comma-separated text, leaving out the ones already there.
+    mutating func add(typed text: String) {
+        for part in text.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) })
+        where !part.isEmpty && !contains(where: { $0.caseInsensitiveCompare(part) == .orderedSame }) {
+            append(part)
+        }
     }
 }
 

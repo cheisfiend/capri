@@ -179,6 +179,32 @@ final class BrowserTabTests: CapriTestCase {
         XCTAssertTrue(HistoryStore.shared.entries.isEmpty)
     }
 
+    func testReloadingASlowPageLoadsItAgain() async throws {
+        let server = try await TestServer(pages: ["/slow": .init(body: "<title>Slow</title>", delay: 0.5)])
+        let tab = makeTab()
+        tab.load(server.url("/slow"))
+        await wait("the first request") { server.requestedPaths.filter { $0 == "/slow" }.count == 1 }
+        tab.reload()
+        await wait("the second request") { server.requestedPaths.filter { $0 == "/slow" }.count == 2 }
+        await wait("the page") { tab.title == "Slow" && !tab.isLoading }
+        tab.reloadWithoutCache()
+        await wait("the third request") { server.requestedPaths.filter { $0 == "/slow" }.count == 3 }
+        tab.reloadOrStop()
+        await wait("the load to stop") { !tab.isLoading }
+        XCTAssertEqual(tab.url, server.url("/slow"))
+    }
+
+    func testAMissingSiteOffersASearchOnlyForTypedText() async throws {
+        let tab = makeTab()
+        tab.load(userInput: "no-such-site-here.test")
+        await wait("the error", timeout: 20) { tab.loadError != nil }
+        guard tab.loadError?.code == NSURLErrorCannotFindHost else { throw XCTSkip("Needs a network connection") }
+        XCTAssertEqual(tab.loadError?.searchText, "no-such-site-here.test")
+        tab.load(URL(string: "https://no-such-site-here.test")!)
+        await wait("the error again", timeout: 20) { tab.loadError != nil }
+        XCTAssertNil(tab.loadError?.searchText)
+    }
+
     // MARK: Pages that stop
 
     func testATabKeepsItsPageWhenTheProcessEnds() async throws {

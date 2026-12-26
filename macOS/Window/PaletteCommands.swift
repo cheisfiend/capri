@@ -42,6 +42,8 @@ extension BrowserWindowState {
         }
 
         add("Reload Page", "arrow.clockwise", "⌘R", "refresh", when: tab?.url != nil) { self.reload() }
+        add("Reload Without Cache", "arrow.clockwise.circle", "⌥⌘R", "refresh hard force", when: tab?.url != nil) { self.reloadWithoutCache() }
+        add("Stop Loading", "xmark", "⌘.", "cancel", when: tab?.isLoading == true) { self.stopLoading() }
         add(BookmarkStore.shared.isBookmarked(tab?.url) ? "Edit Bookmark…" : "Add Bookmark…", "star", "⌘D", "save favorite",
             when: canBookmarkCurrentPage) { self.bookmarkCurrentPage() }
         add("Copy Current Address", "link", "⇧⌘C", "url", when: tab?.displayURL != nil) { self.copyCurrentURL() }

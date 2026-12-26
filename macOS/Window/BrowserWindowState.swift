@@ -86,7 +86,7 @@ final class BrowserWindowState: ObservableObject {
             NSApp.activate()
             self?.window?.makeKeyAndOrderFront(nil)
         }
-        tabs.onCloseLastTab = { [weak self] in self?.window?.close() }
+        tabs.onCloseLastTab = { [weak self] in self?.closeWindow() }
 
         // Menu items such as Find and Reload depend on what the selected tab shows.
         tabs.$selectedTabID
@@ -97,7 +97,9 @@ final class BrowserWindowState: ObservableObject {
                     tab.$internalPage.removeDuplicates().map { _ in }, tab.$loadError.removeDuplicates().map { _ in },
                     tab.$zoom.removeDuplicates().map { _ in }, tab.$isMuted.removeDuplicates().map { _ in },
                     tab.reader.objectWillChange
-                ).eraseToAnyPublisher()
+                )
+                .merge(with: tab.$isLoading.removeDuplicates().map { _ in })
+                .eraseToAnyPublisher()
             }
             .switchToLatest()
             .sink { [weak self] in self?.objectWillChange.send() }
@@ -145,17 +147,41 @@ final class BrowserWindowState: ObservableObject {
         guard let tab = tabs.selectedTab else { return }
         guard tab.isPinned else { return close(tab) }
         // Pinned tabs are there to stay, so ⌘W leaves them open.
-        if let other = tabs.tabAfterPinned { tabs.select(other) } else { window?.close() }
+        if let other = tabs.tabAfterPinned { tabs.select(other) } else { closeWindow() }
     }
 
     /// Closes a tab, and the window with it when it was the only one.
     func close(_ tab: BrowserTab) {
-        if !tabs.close(tab) { window?.close() }
+        if !tabs.close(tab) { closeWindow() }
+    }
+
+    /// Asks about running downloads that would end with a private window.
+    private var closeGuard: WindowCloseGuard?
+
+    func closeWindow() {
+        if mayCloseWindow() { window?.close() }
+    }
+
+    /// Whether the window can close right away. If not, the user is asked, and it closes on a yes.
+    func mayCloseWindow() -> Bool {
+        let running = tabs.downloads.runningCount
+        guard isPrivate, running > 0, let window else { return true }
+        guard window.attachedSheet == nil else { return false }
+        let alert = NSAlert()
+        alert.messageText = running == 1 ? "A download is still running." : "\(running) downloads are still running."
+        alert.informativeText = "If you close this private window now, unfinished downloads are cancelled."
+        alert.addButton(withTitle: "Close Window")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak window] response in
+            MainActor.assumeIsolated { if response == .alertFirstButtonReturn { window?.close() } }
+        }
+        return false
     }
 
     /// Takes over a window, and ends its tabs when it closes.
     func attach(to window: NSWindow) {
         self.window = window
+        if isPrivate { closeGuard = WindowCloseGuard(window) { [weak self] in self?.mayCloseWindow() ?? true } }
         NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
             .sink { [weak self] note in
                 MainActor.assumeIsolated {
@@ -402,6 +428,8 @@ final class BrowserWindowState: ObservableObject {
     }
 
     func reload() { selectedTab?.reload() }
+    func reloadWithoutCache() { selectedTab?.reloadWithoutCache() }
+    func stopLoading() { selectedTab?.stop() }
     func goBack() { selectedTab?.goBack() }
     func goForward() { selectedTab?.goForward() }
 
@@ -409,5 +437,16 @@ final class BrowserWindowState: ObservableObject {
     func focusWebView() {
         guard let webView = selectedTab?.visibleWebView else { return }
         webView.window?.makeFirstResponder(webView)
+    }
+
+    /// Takes the keyboard from the page for something that covers it. Returns false when the
+    /// keyboard is somewhere else, such as the address field, where it stays.
+    func takeFocus(from tab: BrowserTab) -> Bool {
+        guard let window, tab.id == tabs.selectedTabID else { return false }
+        let responder = window.firstResponder
+        guard responder == nil || responder === window
+                || (responder as? NSView)?.isDescendant(of: tab.visibleWebView) == true else { return false }
+        window.makeFirstResponder(nil)
+        return true
     }
 }

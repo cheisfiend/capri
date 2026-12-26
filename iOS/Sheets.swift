@@ -21,7 +21,7 @@ struct AddressSheet: View {
                             Label {
                                 VStack(alignment: .leading) {
                                     Text(suggestion.title).lineLimit(1)
-                                    Text(AddressResolver.displayString(for: suggestion.url)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(suggestion.source == .search ? "Web Search" : AddressResolver.displayString(for: suggestion.url)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             } icon: { Image(systemName: suggestion.symbol) }
                         }
@@ -75,6 +75,7 @@ private extension AddressSuggestion {
         switch source {
         case .tab: "square.on.square"
         case .bookmark: "star"
+        case .search: "magnifyingglass"
         default: "clock"
         }
     }

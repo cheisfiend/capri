@@ -29,6 +29,30 @@ struct WindowAccessor: NSViewRepresentable {
     }
 }
 
+/// Has a say in whether a window closes, and leaves everything else to the delegate it had.
+@MainActor
+final class WindowCloseGuard: NSObject, NSWindowDelegate {
+    private weak var original: NSWindowDelegate?
+    private let mayClose: () -> Bool
+
+    init(_ window: NSWindow, mayClose: @escaping () -> Bool) {
+        original = window.delegate
+        self.mayClose = mayClose
+        super.init()
+        window.delegate = self
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        mayClose() && original?.windowShouldClose?(sender) ?? true
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? { original }
+}
+
 /// An empty area that drags the window, and zooms it on double-click, like a title bar.
 struct WindowDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { DragView() }

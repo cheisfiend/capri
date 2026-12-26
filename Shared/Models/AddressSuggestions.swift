@@ -7,6 +7,8 @@ struct AddressSuggestion: Identifiable, Hashable, Sendable {
         case tab(UUID)
         case bookmark
         case history
+        /// A web search for what was typed, when it could be an address or not.
+        case search
     }
 
     let source: Source
@@ -230,12 +232,14 @@ final class AddressSuggester: ObservableObject {
             suggestions = []
             return
         }
+        let fallback = AddressResolver.couldBeFileName(query)
+            ? AddressResolver.searchURL(for: query).map { AddressSuggestion(source: .search, title: "Search for “\(query)”", url: $0) } : nil
         search = Task { [query] in
             let found = await Task.detached(priority: .userInitiated) {
                 await index.value.suggestions(for: query)
             }.value
             guard !Task.isCancelled else { return }
-            suggestions = found
+            suggestions = (fallback.map { [$0] } ?? []) + found
         }
     }
 

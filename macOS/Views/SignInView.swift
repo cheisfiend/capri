@@ -3,6 +3,10 @@ import SwiftUI
 /// Asks for the name and password a server wants, over the page. Other tabs stay usable.
 struct SignInView: View {
     let request: SignInRequest
+    /// The page's pane is the selected one, so key presses are meant for it.
+    let isSelected: Bool
+    /// Takes the keyboard from the page, if the page has it.
+    let takeFocus: () -> Bool
     let onSignIn: (_ user: String, _ password: String) -> Void
     let onCancel: () -> Void
 
@@ -49,7 +53,7 @@ struct SignInView: View {
             .frame(width: 400)
             .panelGlass(cornerRadius: 16, isFloating: true)
         }
-        .onAppear { focus = .user }
+        .onChange(of: isSelected, initial: true) { if isSelected, takeFocus() { focus = .user } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sign in to \(request.host)")
         .accessibilityAddTraits(.isModal)

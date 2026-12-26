@@ -48,6 +48,13 @@ public enum AddressResolver {
         return nil
     }
 
+    /// Whether an address could just as well be the name of a file, such as `README.md`.
+    public static func couldBeFileName(_ rawInput: String) -> Bool {
+        let input = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard address(for: input) != nil, !input.contains(where: { "/?#:".contains($0) }) else { return false }
+        return input.split(separator: ".").last.map(TopLevelDomains.looksLikeFile) ?? false
+    }
+
     /// Addresses on this Mac or the local network, which HTTPS-Only leaves on http.
     public static func isLocalAddress(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
@@ -126,9 +133,7 @@ public enum AddressResolver {
         for label in labels where label.unicodeScalars.contains(where: { !allowed.contains($0) }) {
             return false
         }
-        // The last label must be a top-level domain: letters, or an encoded international one.
-        let last = labels.last!
-        return last.count >= 2 && (last.allSatisfy(\.isLetter) || last.lowercased().hasPrefix("xn--"))
+        return TopLevelDomains.contains(labels.last!)
     }
 
     /// Loopback, private and link-local addresses, `localhost` and Bonjour names. Numbers only

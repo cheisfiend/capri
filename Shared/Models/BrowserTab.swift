@@ -255,6 +255,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         internalPage = nil
         loadError = nil
         pendingUpgrade = nil
+        typedAddress = nil
         if isUserLoad {
             startUserLoad(of: url) { webView.load(URLRequest(url: url)) }
         } else {
@@ -305,7 +306,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         guard let url = AddressResolver.url(for: userInput) else { return }
         load(url)
+        if AddressResolver.address(for: userInput) == url { typedAddress = userInput.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
+
+    /// What the user typed to get here, in case it turns out not to be a site.
+    private var typedAddress: String?
 
     /// Shows one of Capri's own pages in this tab. Back returns to the web page underneath.
     func open(_ page: InternalPage) {
@@ -351,14 +356,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func reload() {
         cancelDialogs()
-        if isLoading {
-            stop()
-        } else if let failed = loadError?.url {
+        if let failed = loadError?.url {
             load(failed)
+        } else if isLoading, isUserLoadPending, let requestedURL {
+            // The page asked for hasn't arrived yet, and is the one to try again.
+            load(requestedURL)
         } else {
             startUserLoad { webView.reload() }
         }
     }
+
+    /// Loads the page and everything in it again, whatever is in the cache.
+    func reloadWithoutCache() {
+        guard loadError == nil, committedURL != nil, !isUserLoadPending else { return reload() }
+        cancelDialogs()
+        startUserLoad { webView.reloadFromOrigin() }
+    }
+
+    /// What the button in the panel does, which shows a cross while the page loads.
+    func reloadOrStop() { if isLoading { stop() } else { reload() } }
 
     /// Opens a site over http after HTTPS-Only couldn't reach it securely, for this tab only.
     func loadInsecurely(_ url: URL) {
@@ -475,6 +491,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         cancelPermissionRequests()
         cancelDialogs()
         cancelSignIns()
+        reader.close()
         iconTask?.cancel()
         audioObserver = nil
         webView.stopLoading()
@@ -555,6 +572,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 tag: (body["tag"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                 host: origin.title,
                 id: body["id"] as? String ?? UUID().uuidString,
+                isSilent: body["silent"] as? Bool ?? false,
                 tab: self
             )
             return (ok, nil)
@@ -923,6 +941,9 @@ extension BrowserTab: WKNavigationDelegate {
         let upgrade = pendingUpgrade?.host == failingURL?.host ? pendingUpgrade : nil
         failedBeforeConnecting = beforeConnecting
         loadError = LoadError(error: error, url: failingURL, upgradedFrom: upgrade)
+        if let typedAddress, [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed].contains(error.code) {
+            loadError?.offerSearch(for: typedAddress)
+        }
         pendingUpgrade = nil
     }
 
@@ -1127,6 +1148,10 @@ struct LoadError: Equatable {
     /// The site's identity couldn't be verified. Capri never offers to continue anyway.
     let isCertificateProblem: Bool
     let code: Int
+    /// What was typed, when there is no such site and a search may be what was meant.
+    private(set) var searchText: String?
+
+    mutating func offerSearch(for text: String) { searchText = text }
 
     /// An error for a page HTTPS-Only upgraded from `upgradedFrom`, if any. The http page is only
     /// offered when the site is what failed, not when this device is offline.
