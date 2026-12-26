@@ -9,11 +9,17 @@ struct HistoryPage: View {
     @ObservedObject private var history = HistoryStore.shared
     @State private var query = ""
     @State private var pendingClear: ClearRange?
-    @State private var hoveredID: HistoryEntry.ID?
+    /// The groups on screen, or nil until they are first worked out.
+    @State private var sections: [HistorySection]?
+
+    /// What the groups depend on. The day is part of it, since at midnight Today becomes Yesterday.
+    private struct Request: Equatable {
+        let revision: Int
+        let query: String
+        let day: Date
+    }
 
     var body: some View {
-        let sections = HistorySection.group(history.search(query))
-
         InternalPageScaffold(title: "History", symbolName: "clock") {
             PageSearchField(prompt: "Search History", text: $query)
             Menu("Clear History…") {
@@ -25,15 +31,15 @@ struct HistoryPage: View {
             .fixedSize()
             .disabled(history.entries.isEmpty)
         } content: {
-            if sections.isEmpty {
+            if let sections, sections.isEmpty {
                 emptyState
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        ForEach(sections) { section in
+                        ForEach(sections ?? []) { section in
                             Section {
                                 ForEach(section.entries) { entry in
-                                    row(for: entry)
+                                    HistoryRow(entry: entry, showsDate: section.kind.showsDate, open: open, openInNewTab: openInNewTab)
                                 }
                             } header: {
                                 sectionHeader(section)
@@ -47,6 +53,14 @@ struct HistoryPage: View {
                 }
             }
         }
+        .task(id: Request(revision: history.revision, query: query, day: Calendar.current.startOfDay(for: .now))) {
+            // Thousands of visits take longer than a frame, so this happens off the main thread.
+            let entries = history.entries, query = query
+            let found = await Task.detached(priority: .userInitiated) {
+                HistorySection.group(HistoryStore.search(query, in: entries))
+            }.value
+            if !Task.isCancelled { sections = found }
+        }
         .confirmationDialog(
             pendingClear?.confirmationTitle ?? "",
             isPresented: Binding(get: { pendingClear != nil }, set: { if !$0 { pendingClear = nil } }),
@@ -57,7 +71,7 @@ struct HistoryPage: View {
                 BrowsingData.clearHistory(since: range.startDate)
             }
         } message: { _ in
-            Text("This removes the pages from History and Recently Closed. It can't be undone.")
+            Text("This removes the pages from History and Recently Closed. It can't be undone." + CloudSync.shared.clearingNote)
         }
     }
 
@@ -88,13 +102,22 @@ struct HistoryPage: View {
         .padding(.bottom, 6)
         .background(Color(nsColor: .textBackgroundColor))
     }
+}
 
-    private func row(for entry: HistoryEntry) -> some View {
+/// One visit. It keeps track of the pointer itself, so moving over the list redraws only its rows.
+private struct HistoryRow: View {
+    let entry: HistoryEntry
+    let showsDate: Bool
+    let open: (URL) -> Void
+    let openInNewTab: (URL) -> Void
+    @State private var isHovering = false
+
+    var body: some View {
         HStack(spacing: 12) {
-            Text(entry.visitedAt, format: section(for: entry).showsDate ? .dateTime.month(.abbreviated).day().hour().minute() : .dateTime.hour().minute())
+            Text(entry.visitedAt, format: showsDate ? .dateTime.month(.abbreviated).day().hour().minute() : .dateTime.hour().minute())
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: section(for: entry).showsDate ? 110 : 64, alignment: .leading)
+                .frame(width: showsDate ? 110 : 64, alignment: .leading)
 
             FaviconView(url: entry.url)
 
@@ -110,7 +133,7 @@ struct HistoryPage: View {
 
             Spacer(minLength: 8)
 
-            if hoveredID == entry.id {
+            if isHovering {
                 Button {
                     BrowsingData.removeVisits([entry.id])
                 } label: {
@@ -128,10 +151,10 @@ struct HistoryPage: View {
         .frame(height: 34)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(hoveredID == entry.id ? 0.05 : 0))
+                .fill(Color.primary.opacity(isHovering ? 0.05 : 0))
         )
         .contentShape(Rectangle())
-        .onHover { hoveredID = $0 ? entry.id : (hoveredID == entry.id ? nil : hoveredID) }
+        .onHover { isHovering = $0 }
         .onTapGesture { open(entry.url) }
         .contextMenu {
             Button("Open") { open(entry.url) }
@@ -145,63 +168,10 @@ struct HistoryPage: View {
             Button("Remove from History", role: .destructive) { BrowsingData.removeVisits([entry.id]) }
         }
         .help(entry.url.absoluteString)
-    }
-
-    private func section(for entry: HistoryEntry) -> HistorySection.Kind {
-        HistorySection.kind(for: entry.visitedAt)
-    }
-}
-
-/// A group of visits on the History page.
-struct HistorySection: Identifiable {
-    enum Kind: Hashable {
-        case today, yesterday, day(Date), month(Date)
-
-        /// Month groups list several days, so their rows show the date too.
-        var showsDate: Bool {
-            if case .month = self { return true }
-            return false
-        }
-    }
-
-    let kind: Kind
-    var entries: [HistoryEntry]
-
-    var id: Kind { kind }
-
-    var title: String {
-        switch kind {
-        case .today: "Today"
-        case .yesterday: "Yesterday"
-        case .day(let date): date.formatted(.dateTime.weekday(.wide).month(.wide).day())
-        case .month(let date): date.formatted(.dateTime.month(.wide).year())
-        }
-    }
-
-    /// Today, Yesterday, each earlier day of the past week, then whole months.
-    static func kind(for date: Date, now: Date = .now, calendar: Calendar = .current) -> Kind {
-        if calendar.isDateInToday(date) { return .today }
-        if calendar.isDateInYesterday(date) { return .yesterday }
-        let startOfToday = calendar.startOfDay(for: now)
-        if let weekAgo = calendar.date(byAdding: .day, value: -6, to: startOfToday), date >= weekAgo {
-            return .day(calendar.startOfDay(for: date))
-        }
-        let month = calendar.dateInterval(of: .month, for: date)?.start ?? date
-        return .month(month)
-    }
-
-    /// Groups entries (newest first) into sections, keeping their order.
-    static func group(_ entries: [HistoryEntry]) -> [HistorySection] {
-        var sections: [HistorySection] = []
-        for entry in entries {
-            let kind = kind(for: entry.visitedAt)
-            if sections.last?.kind == kind {
-                sections[sections.count - 1].entries.append(entry)
-            } else {
-                sections.append(HistorySection(kind: kind, entries: [entry]))
-            }
-        }
-        return sections
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open(entry.url) }
+        .accessibilityAction(named: "Remove from History") { BrowsingData.removeVisits([entry.id]) }
     }
 }
 

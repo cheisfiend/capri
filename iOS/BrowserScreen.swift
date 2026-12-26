@@ -255,7 +255,7 @@ private struct ErrorScreen: View {
                 if let url = error.insecureURL {
                     Button("Continue (Not Secure)") { tab.loadInsecurely(url) }
                 } else if !error.isCertificateProblem {
-                    if let text = error.searchText, let url = AddressResolver.searchURL(for: text) {
+                    if let text = error.searchText, let url = SettingsStore.shared.values.searchURL(for: text) {
                         Button("Search Instead") { tab.load(url) }
                     }
                     Button("Try Again") { tab.reload() }

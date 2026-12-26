@@ -2,11 +2,8 @@ import XCTest
 
 final class AddressResolverTests: XCTestCase {
 
-    override func setUp() {
-        AddressResolver.searchTemplate = "https://search.example/?q=%@"
-    }
-
-    private func resolve(_ input: String) -> String? { AddressResolver.url(for: input)?.absoluteString }
+    private func url(_ input: String) -> URL? { AddressResolver.url(for: input, searchTemplate: "https://search.example/?q=%@") }
+    private func resolve(_ input: String) -> String? { url(input)?.absoluteString }
 
     func testAddresses() {
         let expected = [
@@ -36,9 +33,9 @@ final class AddressResolverTests: XCTestCase {
             "config.yaml", "notes.txt", "Package.swift", "index.html", "photo.jpeg", "e.g", "xn--nope.xn--nope",
             "error:404", "foo.com:abc", "[nope]", "javascript:alert(1)",
         ] {
-            XCTAssertEqual(AddressResolver.url(for: input)?.host, "search.example", input)
+            XCTAssertEqual(url(input)?.host, "search.example", input)
         }
-        XCTAssertNil(AddressResolver.url(for: "  \n"))
+        XCTAssertNil(url("  \n"))
     }
 
     func testNamesThatCouldBeFiles() {

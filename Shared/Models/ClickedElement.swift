@@ -9,7 +9,7 @@ struct ClickedElement: Equatable {
     var selection = ""
 
     static let handlerName = "capriContextMenu"
-    static let world = WKContentWorld.world(name: "Capri")
+    @MainActor static let world = WKContentWorld.world(name: "Capri")
 
     init() {}
 
@@ -20,7 +20,7 @@ struct ClickedElement: Equatable {
         selection = (body["selection"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static var script: WKUserScript {
+    @MainActor static var script: WKUserScript {
         WKUserScript(source: """
         addEventListener("contextmenu", (event) => {
           const path = event.composedPath();

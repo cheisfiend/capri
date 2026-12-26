@@ -308,7 +308,7 @@ private struct PageView: View {
             if let error = tab.loadError, tab.internalPage == nil {
                 ErrorPage(error: error, tryAgain: { tab.reload() }, goBack: { tab.dismissError() },
                           continueInsecurely: { tab.loadInsecurely($0) },
-                          search: { AddressResolver.searchURL(for: $0).map(tab.load) })
+                          search: { SettingsStore.shared.values.searchURL(for: $0).map(tab.load) })
                     .safeAreaPadding(.leading, panelInset)
                     .transition(.opacity)
             }

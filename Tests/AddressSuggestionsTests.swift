@@ -83,7 +83,7 @@ final class AddressSuggestionsTests: CapriTestCase {
         suggester.update("readme.md")
         await wait("suggestions") { suggester.suggestions.count == 2 }
         XCTAssertEqual(suggester.suggestions.map(\.source), [.search, .bookmark])
-        XCTAssertEqual(suggester.suggestions[0].url, AddressResolver.searchURL(for: "readme.md"))
+        XCTAssertEqual(suggester.suggestions[0].url, SettingsStore.shared.values.searchURL(for: "readme.md"))
         suggester.end()
     }
 }

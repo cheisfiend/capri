@@ -246,8 +246,13 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     /// Where new windows and tabs start, or nil for the start page.
     var newPageURL: URL? {
         guard newPage == .homepage else { return nil }
-        return AddressResolver.url(for: homepage)
+        return url(for: homepage)
     }
+
+    /// The page for whatever the user typed: an address, or a search with their search engine.
+    func url(for input: String) -> URL? { AddressResolver.url(for: input, searchTemplate: searchEngine.template) }
+
+    func searchURL(for query: String) -> URL? { AddressResolver.searchURL(for: query, template: searchEngine.template) }
 }
 
 /// The saved settings, shared by every window.
@@ -259,7 +264,6 @@ final class SettingsStore: ObservableObject {
     @Published var values: BrowserSettings {
         didSet {
             guard values != oldValue else { return }
-            AddressResolver.searchTemplate = values.searchEngine.template
             file.save(values, after: .milliseconds(200))
         }
     }
@@ -270,9 +274,7 @@ final class SettingsStore: ObservableObject {
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "Settings", folder: folder)
-        let loaded = file.load() ?? BrowserSettings()
-        values = loaded
-        AddressResolver.searchTemplate = loaded.searchEngine.template
+        values = file.load() ?? BrowserSettings()
     }
 
     /// Writes a change that is still waiting to be saved.

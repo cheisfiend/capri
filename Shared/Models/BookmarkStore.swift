@@ -46,7 +46,9 @@ final class BookmarkStore: ObservableObject {
     static let shared = BookmarkStore()
 
     /// The top-level folder. Its children are what the Bookmarks menu lists.
-    @Published private(set) var root: BookmarkNode
+    @Published private(set) var root: BookmarkNode { didSet { byAddress = nil } }
+    /// The first bookmark for each address, made when it is first needed after a change.
+    private var byAddress: [String: BookmarkNode]?
 
     private let file: JSONFileStore<BookmarkNode>
     /// Whether the saved file was there and could be read.
@@ -71,7 +73,10 @@ final class BookmarkStore: ObservableObject {
     /// The first bookmark for an address, if any.
     func bookmark(for url: URL?) -> BookmarkNode? {
         guard let url else { return nil }
-        return allBookmarks.first { Self.sameAddress($0.url, url) }
+        let index = byAddress ?? Dictionary(allBookmarks.compactMap { node in node.url.map { (Self.normalized($0), node) } },
+                                            uniquingKeysWith: { first, _ in first })
+        byAddress = index
+        return index[Self.normalized(url)]
     }
 
     func isBookmarked(_ url: URL?) -> Bool { bookmark(for: url) != nil }
@@ -256,22 +261,18 @@ final class BookmarkStore: ObservableObject {
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 
-    /// Treats `https://apple.com`, `https://www.apple.com/` and `http://apple.com` as the same
-    /// page, since sites often redirect between them.
-    private static func sameAddress(_ a: URL?, _ b: URL) -> Bool {
-        guard let a else { return false }
-        func normalized(_ url: URL) -> String {
-            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-                return url.absoluteString
-            }
-            if components.scheme == "http" { components.scheme = "https" }
-            if let host = components.host?.lowercased() {
-                components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            }
-            if components.path.hasSuffix("/") { components.path.removeLast() }
-            components.fragment = nil
-            return components.string ?? url.absoluteString
+    /// The same for `https://apple.com`, `https://www.apple.com/` and `http://apple.com`, since
+    /// sites often redirect between them.
+    private static func normalized(_ url: URL) -> String {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url.absoluteString
         }
-        return normalized(a) == normalized(b)
+        if components.scheme == "http" { components.scheme = "https" }
+        if let host = components.host?.lowercased() {
+            components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        }
+        if components.path.hasSuffix("/") { components.path.removeLast() }
+        components.fragment = nil
+        return components.string ?? url.absoluteString
     }
 }

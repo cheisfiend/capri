@@ -153,4 +153,31 @@ final class TabStoreTests: CapriTestCase {
         }
         await wait("the window's objects to be freed") { store == nil && controller == nil }
     }
+
+    func testPageScriptsAreOnlyMadeAgainWhenTheyChange() {
+        let store = TabStore(isPrivate: true)
+        func scripts() -> [ObjectIdentifier] { store.tabs[0].webView.configuration.userContentController.userScripts.map(ObjectIdentifier.init) }
+        let before = scripts()
+        SettingsStore.shared.values.appearance = .dark
+        SettingsStore.shared.values.setZoom(2, on: "example.com")
+        XCTAssertEqual(scripts(), before)
+        SettingsStore.shared.values.allowNotifications = false
+        XCTAssertNotEqual(scripts(), before)
+        store.closeAll()
+    }
+
+    func testAWindowCanHaveStoresOfItsOwn() async throws {
+        let server = try await TestServer(pages: ["/a": .init(body: "<title>Alpha</title>")])
+        var stores = BrowserStores.shared
+        stores.settings = SettingsStore(folder: folder)
+        stores.history = HistoryStore(folder: folder)
+        stores.closedTabs = ClosedTabList()
+        stores.settings.values.javaScriptEnabled = false
+        let store = TabStore(initialURL: server.url("/a"), stores: stores)
+        await wait("the visit") { stores.history.entries.map(\.title) == ["Alpha"] }
+        XCTAssertTrue(HistoryStore.shared.entries.isEmpty)
+        store.closeAll()
+        XCTAssertEqual(stores.closedTabs.items.count, 1)
+        XCTAssertTrue(ClosedTabList.shared.items.isEmpty)
+    }
 }

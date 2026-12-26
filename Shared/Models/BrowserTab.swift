@@ -129,7 +129,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The tracker and ad lists of the window. Which ones are in use depends on the page's site.
     var ruleLists: [WKContentRuleList] = [] {
-        didSet { applyRuleLists(for: committedURL, SettingsStore.shared.values) }
+        didSet { applyRuleLists(for: committedURL, stores.settings.values) }
     }
     private(set) var attachedLists: [WKContentRuleList] = []
     /// What was blocked on the page.
@@ -165,7 +165,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Makes each tab's web view. The macOS app sets its own, which has Capri's context menu.
     static var makeWebView: (WKWebViewConfiguration) -> WKWebView = { WKWebView(frame: .zero, configuration: $0) }
 
-    init(configuration: WKWebViewConfiguration, url: URL? = nil, isPrivate: Bool = false) {
+    private let stores: BrowserStores
+
+    /// - Parameter stores: Where settings, history and icons are kept; the app's own by default.
+    init(configuration: WKWebViewConfiguration, url: URL? = nil, isPrivate: Bool = false, stores: BrowserStores? = nil) {
+        let stores = stores ?? .shared
+        self.stores = stores
         webView = Self.makeWebView(configuration)
         self.isPrivate = isPrivate
         find = FindInPage(webView: webView)
@@ -178,7 +183,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         #endif
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        apply(SettingsStore.shared.values)
+        apply(stores.settings.values)
 
         observeWebView()
         readerObserver = reader.$webView.dropFirst().sink { [weak self] article in
@@ -220,7 +225,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         sleepingURL = url
         self.url = url
         title = saved.title
-        iconData = FaviconStore.shared.iconData(for: url)
+        iconData = stores.icons.iconData(for: url)
     }
 
     /// Loads a restored tab's page, the first time it is selected.
@@ -304,7 +309,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             open(page)
             return
         }
-        guard let url = AddressResolver.url(for: userInput) else { return }
+        guard let url = stores.settings.values.url(for: userInput) else { return }
         load(url)
         if AddressResolver.address(for: userInput) == url { typedAddress = userInput.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
@@ -427,7 +432,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             reader.close()
             return true
         }
-        return await reader.open(style: SettingsStore.shared.values.readerStyle)
+        return await reader.open(style: stores.settings.values.readerStyle)
     }
 
     // MARK: - Zoom and sound
@@ -446,8 +451,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// In Reader Mode zooming changes the size of the text.
     private var style: ReaderStyle {
-        get { SettingsStore.shared.values.readerStyle }
-        set { SettingsStore.shared.values.readerStyle = newValue }
+        get { stores.settings.values.readerStyle }
+        set { stores.settings.values.readerStyle = newValue }
     }
 
     func zoomIn() { if reader.isActive { style.makeLarger() } else { setZoom(PageZoom.level(above: zoom)) } }
@@ -461,9 +466,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             onPrivateZoomChange?()
         } else {
             // Every open tab of the site follows when the settings change.
-            SettingsStore.shared.values.setZoom(level, on: host)
+            stores.settings.values.setZoom(level, on: host)
         }
-        applyZoom(SettingsStore.shared.values)
+        applyZoom(stores.settings.values)
     }
 
     func applyZoom(_ settings: BrowserSettings) {
@@ -508,7 +513,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func requestPermission(origin: SiteOrigin?, kinds: [PermissionKind], decide: @escaping (Bool) -> Void) {
         // A closed tab can't show a prompt, so nothing would ever answer it.
         guard let origin, !isClosed else { return decide(false) }
-        if let request = PermissionPolicy.evaluate(origin: origin, kinds: kinds, isPrivate: isPrivate, decide: decide) {
+        if let request = PermissionPolicy.evaluate(origin: origin, kinds: kinds, isPrivate: isPrivate, settings: stores.settings, decide: decide) {
             enqueue(request)
         }
     }
@@ -559,7 +564,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     continuation.resume(returning: allowed)
                 }
             }
-            if allowed, !isClosed, isPrivate || SettingsStore.shared.values.decision(for: .notifications, origin: origin) != .allow {
+            if allowed, !isClosed, isPrivate || stores.settings.values.decision(for: .notifications, origin: origin) != .allow {
                 notificationSitesAllowedThisVisit.insert(origin)
             }
             return (allowed ? "granted" : "denied", nil)
@@ -588,7 +593,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Whether a site may show notifications from this tab right now.
     func mayNotify(_ origin: SiteOrigin) -> Bool {
-        let settings = SettingsStore.shared.values
+        let settings = stores.settings.values
         if !isPrivate {
             switch settings.decision(for: .notifications, origin: origin) {
             case .allow: return true
@@ -654,7 +659,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     if webView.url == nil, self.url != nil { return }
                     self.title = webView.title ?? ""
                     if let visit = self.currentVisit {
-                        HistoryStore.shared.updateTitle(self.title, for: visit.id)
+                        self.stores.history.updateTitle(self.title, for: visit.id)
                     }
                 }
             },
@@ -715,10 +720,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
             guard !Task.isCancelled, let self else { return }
             // A page that names no icon of its own gets the one saved for its site.
-            self.iconData = data ?? FaviconStore.shared.iconData(for: page)
+            self.iconData = data ?? stores.icons.iconData(for: page)
             // Keep a copy for history and bookmarks, except in private windows.
             if !isPrivate, let data, generation == BrowsingData.iconGeneration {
-                FaviconStore.shared.save(data, forPageAt: page)
+                stores.icons.save(data, forPageAt: page)
             }
         }
     }
@@ -749,7 +754,7 @@ extension BrowserTab: WKNavigationDelegate {
         preferences: WKWebpagePreferences,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
-        let settings = SettingsStore.shared.values
+        let settings = stores.settings.values
         let url = navigationAction.request.url
         if let url, let scheme = url.scheme, !WKWebView.handlesURLScheme(scheme) {
             // First, since the answer ends the load and with it who asked for it.
@@ -789,7 +794,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard let whenReady else { return decisionHandler(policy, preferences) }
         Task {
             await whenReady()
-            if isNewPage { applyRuleLists(for: url, SettingsStore.shared.values) }
+            if isNewPage { applyRuleLists(for: url, stores.settings.values) }
             decisionHandler(policy, preferences)
         }
     }
@@ -827,7 +832,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     private func begin(_ download: WKDownload) {
-        applyRuleLists(for: committedURL, SettingsStore.shared.values)
+        applyRuleLists(for: committedURL, stores.settings.values)
         downloads?.add(download)
         if isOpenedByPage && committedURL == nil { onRequestClose?() }
     }
@@ -839,7 +844,7 @@ extension BrowserTab: WKNavigationDelegate {
         isLoadRequested = false
         isUserLoadPending = navigation != nil && navigation === userNavigation
         // A load it replaced may just have put back the lists of the page on screen.
-        applyRuleLists(for: webView.url, SettingsStore.shared.values)
+        applyRuleLists(for: webView.url, stores.settings.values)
         updateAddress()
     }
 
@@ -868,7 +873,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// Nothing is loading any more, whether it finished, failed, or was stopped before it began.
     private func loadingStopped() {
         // What is on screen now stays there, so its own lists apply again.
-        applyRuleLists(for: committedURL, SettingsStore.shared.values)
+        applyRuleLists(for: committedURL, stores.settings.values)
         (isUserLoadPending, isLoadRequested) = (false, false)
         updateAddress()
     }
@@ -952,11 +957,11 @@ extension BrowserTab: WKNavigationDelegate {
         committedURL = webView.url
         loadEnded(navigation)
         // A redirect can end at a site with other settings than the one asked for.
-        applyRuleLists(for: committedURL, SettingsStore.shared.values)
+        applyRuleLists(for: committedURL, stores.settings.values)
         if isAnotherSite { notificationSitesAllowedThisVisit = [] }
         blocked.reset()
         reader.reset()
-        applyZoom(SettingsStore.shared.values)
+        applyZoom(stores.settings.values)
         pendingUpgrade = nil
         find.close()
         cancelPermissionRequests()
@@ -979,7 +984,7 @@ extension BrowserTab: WKNavigationDelegate {
             currentVisit = nil
             return
         }
-        currentVisit = (HistoryStore.shared.recordVisit(url: url, title: ""), url)
+        currentVisit = (stores.history.recordVisit(url: url, title: ""), url)
     }
 
     /// Sites that change pages without loading (`history.pushState`) never start a load, so
@@ -1004,14 +1009,14 @@ extension BrowserTab: WKNavigationDelegate {
             return
         }
         // The title still belongs to the previous page, and usually changes a moment later.
-        let id = HistoryStore.shared.recordVisit(url: url, title: "")
+        let id = stores.history.recordVisit(url: url, title: "")
         currentVisit = (id, url)
         visitedItem = webView.backForwardList.currentItem
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let self, self.currentVisit?.id == id else { return }
             Task { await self.reader.check() }
-            HistoryStore.shared.updateTitle(self.title, for: id)
+            stores.history.updateTitle(self.title, for: id)
         }
     }
 }

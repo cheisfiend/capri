@@ -233,7 +233,7 @@ final class AddressSuggester: ObservableObject {
             return
         }
         let fallback = AddressResolver.couldBeFileName(query)
-            ? AddressResolver.searchURL(for: query).map { AddressSuggestion(source: .search, title: "Search for “\(query)”", url: $0) } : nil
+            ? SettingsStore.shared.values.searchURL(for: query).map { AddressSuggestion(source: .search, title: "Search for “\(query)”", url: $0) } : nil
         search = Task { [query] in
             let found = await Task.detached(priority: .userInitiated) {
                 await index.value.suggestions(for: query)

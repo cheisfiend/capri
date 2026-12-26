@@ -61,12 +61,21 @@ final class FaviconStore: ObservableObject {
     /// Image data (PNG, ICO …) by host.
     @Published private(set) var icons: [String: Data]
 
-    private let file: JSONFileStore<[String: Data]>
-    private let limit = 1_000
+    /// The same sites, the one visited longest ago first.
+    private var order: [String]
+
+    private let file: JSONFileStore<SavedIcons>
+    static let limit = 1_000
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "Favicons", folder: folder)
-        icons = file.load() ?? [:]
+        let saved = file.load()?.icons ?? []
+        icons = Dictionary(saved.map { ($0.site, $0.data) }, uniquingKeysWith: { $1 })
+        order = saved.map(\.site)
+    }
+
+    private var saved: SavedIcons {
+        SavedIcons(icons: order.compactMap { site in icons[site].map { SavedIcon(site: site, data: $0) } })
     }
 
     func iconData(for url: URL?) -> Data? {
@@ -81,12 +90,18 @@ final class FaviconStore: ObservableObject {
 
     /// Keeps a page's icon, replacing the one saved for its site when it has changed.
     func save(_ data: Data, forPageAt pageURL: URL) {
-        guard let host = Self.key(for: pageURL), icons[host] != data else { return }
-        icons[host] = data
-        if icons.count > limit, let extra = icons.keys.first(where: { $0 != host }) {
-            icons[extra] = nil
+        guard let host = Self.key(for: pageURL) else { return }
+        if order.last != host {
+            order.removeAll { $0 == host }
+            order.append(host)
         }
-        file.save(icons)
+        // The new order alone isn't worth writing the file for.
+        guard icons[host] != data else { return }
+        var icons = icons
+        icons[host] = data
+        while order.count > Self.limit { icons[order.removeFirst()] = nil }
+        self.icons = icons
+        file.save(saved)
     }
 
     /// Forgets the icons of sites that none of the given pages belong to.
@@ -95,14 +110,42 @@ final class FaviconStore: ObservableObject {
         let left = icons.filter { kept.contains($0.key) }
         guard left.count != icons.count else { return }
         icons = left
-        file.saveNow(icons)
+        order.removeAll { left[$0] == nil }
+        file.saveNow(saved)
     }
 
     /// Forgets every icon except those of the given pages, which are still bookmarked.
     func removeAll(exceptFor pages: [URL] = []) {
         let kept = Set(pages.compactMap(Self.key))
         icons = icons.filter { kept.contains($0.key) }
+        order.removeAll { !kept.contains($0) }
         file.removeDamagedCopies()
-        file.saveNow(icons)
+        file.saveNow(saved)
+    }
+}
+
+private struct SavedIcon: Codable, Sendable {
+    let site: String
+    let data: Data
+}
+
+/// The icons as they are on disk, in order. Before 0.7.1 they were saved without one.
+private struct SavedIcons: Codable, Sendable {
+    var icons: [SavedIcon]
+
+    init(icons: [SavedIcon]) { self.icons = icons }
+
+    init(from decoder: Decoder) throws {
+        if let list = try? decoder.singleValueContainer().decode([SavedIcon].self) {
+            icons = list
+        } else {
+            let old = try decoder.singleValueContainer().decode([String: Data].self)
+            icons = old.map { SavedIcon(site: $0.key, data: $0.value) }.sorted { $0.site < $1.site }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(icons)
     }
 }

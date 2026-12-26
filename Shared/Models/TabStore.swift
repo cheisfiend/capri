@@ -36,10 +36,12 @@ final class TabStore: ObservableObject {
 
     /// Recently closed tabs. Normal windows share one list, so a tab can be reopened after its
     /// window is gone; a private window keeps its own, which disappears with it.
-    let closedTabs: ClosedTabList
+    var closedTabs: ClosedTabList { stores.closedTabs }
 
     /// Files downloaded from this window's tabs, split the same way.
-    let downloads: DownloadManager
+    var downloads: DownloadManager { stores.downloads }
+
+    private let stores: BrowserStores
 
     /// A private window keeps no history and shares no cookies or storage with other windows.
     let isPrivate: Bool
@@ -68,13 +70,15 @@ final class TabStore: ObservableObject {
     private static let all = NSHashTable<TabStore>.weakObjects()
     private var isClosed = false
 
-    init(initialURL: URL? = nil, isPrivate: Bool = false, restoring saved: SavedWindow? = nil) {
+    /// - Parameter stores: What the tabs share with other windows; the app's own by default.
+    init(initialURL: URL? = nil, isPrivate: Bool = false, restoring saved: SavedWindow? = nil, stores: BrowserStores? = nil) {
+        let stores = stores ?? .shared
         self.isPrivate = isPrivate
-        closedTabs = isPrivate ? ClosedTabList() : .shared
-        downloads = isPrivate ? DownloadManager() : .shared
+        self.stores = isPrivate ? stores.forPrivateWindow : stores
+        scriptSettings = ScriptSettings(stores.settings.values)
         configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
-        applyShared(SettingsStore.shared.values)
-        updateRuleLists(for: SettingsStore.shared.values)
+        applyShared(stores.settings.values)
+        updateRuleLists(for: stores.settings.values)
         Self.all.add(self)
         messageRouter.store = self
         clickedElementRouter.store = self
@@ -82,29 +86,51 @@ final class TabStore: ObservableObject {
             restore(saved)
             if initialURL != nil || saved.selectedIndex < 0 { newTab(url: initialURL) }
         } else if saved?.workspace == nil || initialURL != nil {
-            newTab(url: initialURL ?? SettingsStore.shared.values.newPageURL)
+            newTab(url: initialURL ?? stores.settings.values.newPageURL)
         }
 
         if initialURL == nil, let workspace = saved?.workspace { open(workspace: workspace) }
-        if tabs.isEmpty { newTab(url: SettingsStore.shared.values.newPageURL) }
+        if tabs.isEmpty { newTab(url: stores.settings.values.newPageURL) }
 
         // Settings that live on each web view are applied to open tabs as they change.
-        settingsObserver = SettingsStore.shared.$values
+        settingsObserver = stores.settings.$values
+            .removeDuplicates()
             .dropFirst()
             .sink { [weak self] values in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.applyShared(values)
-                    self.updateRuleLists(for: values)
-                    for tab in self.allTabs {
-                        self.installUserScripts(for: values, in: tab.webView.configuration.userContentController)
-                        tab.apply(values)
-                    }
-                }
+                MainActor.assumeIsolated { self?.apply(values) }
             }
-        ruleListObserver = ContentBlockers.shared.$revision.dropFirst().sink { [weak self] _ in
+        ruleListObserver = stores.blockers.$revision.dropFirst().sink { [weak self] _ in
             // The new value arrives before the change is made, so look once it has been.
-            Task { @MainActor in self?.updateRuleLists(for: SettingsStore.shared.values) }
+            Task { @MainActor in if let self { self.updateRuleLists(for: self.stores.settings.values) } }
+        }
+    }
+
+    /// What the page scripts have built in. They are only made again when it changes.
+    private struct ScriptSettings: Equatable {
+        let allowsNotifications: Bool
+        let defaultAnswer: PermissionDecision
+        let answers: [String: PermissionDecision]
+        let globalPrivacyControl: Bool
+
+        init(_ settings: BrowserSettings) {
+            allowsNotifications = settings.allowNotifications
+            defaultAnswer = settings.defaultDecision(for: .notifications)
+            answers = settings.sitePermissions.compactMapValues { $0[.notifications] }
+            globalPrivacyControl = settings.globalPrivacyControl
+        }
+    }
+
+    private var scriptSettings: ScriptSettings
+    private var blockedKinds: [Bool] = []
+
+    private func apply(_ settings: BrowserSettings) {
+        applyShared(settings)
+        if blockedKinds != [settings.blockTrackers, settings.blockAds] { updateRuleLists(for: settings) }
+        let scripts = ScriptSettings(settings), areScriptsNew = scripts != scriptSettings
+        scriptSettings = scripts
+        for tab in allTabs {
+            if areScriptsNew { installUserScripts(for: settings, in: tab.webView.configuration.userContentController) }
+            tab.apply(settings)
         }
     }
 
@@ -117,14 +143,14 @@ final class TabStore: ObservableObject {
         let controller = WKUserContentController()
         controller.addScriptMessageHandler(messageRouter, contentWorld: .page, name: WebNotifications.handlerName)
         controller.add(clickedElementRouter, contentWorld: ClickedElement.world, name: ClickedElement.handlerName)
-        installUserScripts(for: SettingsStore.shared.values, in: controller)
+        installUserScripts(for: stores.settings.values, in: controller)
         return controller
     }
 
     private func makeTab(url: URL? = nil) -> BrowserTab {
         let own = configuration.copy() as! WKWebViewConfiguration
         own.userContentController = makeContentController()
-        return BrowserTab(configuration: own, url: url, isPrivate: isPrivate)
+        return BrowserTab(configuration: own, url: url, isPrivate: isPrivate, stores: stores)
     }
 
     /// Page scripts are rebuilt when settings change, so the next page load sees them.
@@ -153,8 +179,9 @@ final class TabStore: ObservableObject {
     /// Hands the tabs the tracker and ad lists the settings call for.
     private func updateRuleLists(for settings: BrowserSettings) {
         ruleListTask?.cancel()
-        ruleListTask = Task { [weak self] in
-            let lists = await ContentBlockers.shared.ruleLists(for: settings)
+        blockedKinds = [settings.blockTrackers, settings.blockAds]
+        ruleListTask = Task { [weak self, stores] in
+            let lists = await stores.blockers.ruleLists(for: settings)
             guard !Task.isCancelled, let self else { return }
             self.ruleLists = lists
             self.allTabs.forEach { $0.ruleLists = lists }
@@ -188,7 +215,7 @@ final class TabStore: ObservableObject {
     /// Opens a new tab after the selected one.
     @discardableResult
     func newTab(url: URL? = nil, select: Bool = true) -> BrowserTab {
-        let start = url ?? (select ? SettingsStore.shared.values.newPageURL : nil)
+        let start = url ?? (select ? stores.settings.values.newPageURL : nil)
         return insert(makeTab(url: start), select: select)
     }
 
@@ -266,7 +293,7 @@ final class TabStore: ObservableObject {
         // Workspaces are kept, so only the window's own tabs need to be reopened.
         (workspaceID == nil ? tabs : parked[nil]?.tabs ?? []).reversed().forEach(remember)
         allTabs.forEach { $0.close() }
-        for id in heldWorkspaces { WorkspaceStore.shared.setHolder(nil, of: id) }
+        for id in heldWorkspaces { stores.workspaces.setHolder(nil, of: id) }
         if isPrivate { downloads.cancelAll() }
         settingsObserver = nil
         ruleListObserver = nil
@@ -327,7 +354,7 @@ final class TabStore: ObservableObject {
     /// page chosen from the panel opens there.
     func openSplit(with tab: BrowserTab? = nil) {
         guard let selected = selectedTab, tab !== selected else { return }
-        let other = tab ?? newTab(url: SettingsStore.shared.values.newPageURL, select: false)
+        let other = tab ?? newTab(url: stores.settings.values.newPageURL, select: false)
         split = SplitView(leading: selected.id, trailing: other.id)
         selectedTabID = other.id
     }
@@ -353,8 +380,8 @@ final class TabStore: ObservableObject {
         guard id != workspaceID, !isPrivate else { return }
         var saved: SavedWindow?
         if let id {
-            guard let workspace = WorkspaceStore.shared[id] else { return }
-            if let holder = WorkspaceStore.shared.holder(of: id), holder !== self {
+            guard let workspace = stores.workspaces[id] else { return }
+            if let holder = stores.workspaces.holder(of: id), holder !== self {
                 if holder.workspaceID == id {
                     holder.onBringForward?()
                     return
@@ -362,9 +389,9 @@ final class TabStore: ObservableObject {
                 holder.release(workspace: id)
             }
             // Read again, since the other window may just have saved it.
-            let current = WorkspaceStore.shared[id] ?? workspace
+            let current = stores.workspaces[id] ?? workspace
             saved = SavedWindow(tabs: current.tabs, selectedIndex: max(current.selectedIndex, 0))
-            WorkspaceStore.shared.setHolder(self, of: id)
+            stores.workspaces.setHolder(self, of: id)
         }
         if !tabs.isEmpty { parked[workspaceID] = ParkedTabs(tabs: tabs, selectedID: selectedTabID, split: split) }
         split = nil
@@ -390,10 +417,10 @@ final class TabStore: ObservableObject {
     func newWorkspace(name: String, symbol: String, movingTabs: Bool = false) {
         guard !isPrivate else { return }
         let moved = movingTabs ? tabs : []
-        let workspace = WorkspaceStore.shared.add(name: name, symbol: symbol)
+        let workspace = stores.workspaces.add(name: name, symbol: symbol)
         if movingTabs {
             // The tabs come along as they are, and the place they were in starts over.
-            WorkspaceStore.shared.setHolder(self, of: workspace.id)
+            stores.workspaces.setHolder(self, of: workspace.id)
             parked[workspace.id] = ParkedTabs(tabs: moved, selectedID: selectedTabID)
             split = nil
             tabs = []
@@ -410,7 +437,7 @@ final class TabStore: ObservableObject {
     /// Moves a tab to another workspace, or to the window's own tabs for nil.
     func move(_ tab: BrowserTab, toWorkspace id: Workspace.ID?) {
         guard id != workspaceID, !isPrivate, tabs.contains(where: { $0 === tab }) else { return }
-        let holder = id.map { WorkspaceStore.shared.holder(of: $0) } ?? self
+        let holder = id.map { stores.workspaces.holder(of: $0) } ?? self
         guard holder === self || tab.savedTab != nil else { return }
         if tabs.count == 1 { newTab() }
         takeOut(tab)
@@ -419,7 +446,7 @@ final class TabStore: ObservableObject {
             // Still loaded, so the page moves as it is.
             parked[id, default: ParkedTabs(tabs: [])].tabs.append(tab)
         } else if let id, let saved = tab.savedTab {
-            if let holder { holder.adopt(saved, into: id) } else { WorkspaceStore.shared.add(saved, to: id) }
+            if let holder { holder.adopt(saved, into: id) } else { stores.workspaces.add(saved, to: id) }
             tab.close()
         }
         saveWorkspaces()
@@ -440,7 +467,7 @@ final class TabStore: ObservableObject {
             let set = id == workspaceID ? ParkedTabs(tabs: tabs, selectedID: selectedTabID) : parked[id]
             guard let set else { continue }
             let saved = set.saved
-            WorkspaceStore.shared.update(id, tabs: saved.tabs, selectedIndex: saved.selectedIndex)
+            stores.workspaces.update(id, tabs: saved.tabs, selectedIndex: saved.selectedIndex)
         }
     }
 
@@ -540,7 +567,7 @@ final class TabStore: ObservableObject {
             guard let self else { return nil }
             // WebKit's configuration comes with the opener's controller.
             configuration.userContentController = self.makeContentController()
-            let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate)
+            let child = BrowserTab(configuration: configuration, isPrivate: self.isPrivate, stores: self.stores)
             child.isOpenedByPage = true
             self.insert(child, openedBy: tab)
             return child.webView
@@ -552,7 +579,8 @@ final class TabStore: ObservableObject {
         if isPrivate {
             tab.privateZoom = privateZoom
             tab.onPrivateZoomChange = { [weak self] in
-                self?.allTabs.forEach { $0.applyZoom(SettingsStore.shared.values) }
+                guard let self else { return }
+                self.allTabs.forEach { $0.applyZoom(self.stores.settings.values) }
             }
         }
         #if os(macOS)
@@ -584,11 +612,8 @@ final class TabStore: ObservableObject {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
         configuration.preferences.isElementFullscreenEnabled = true
-        // Present as Safari so sites serve what they would serve there.
-        #if os(macOS)
-        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
-        #else
-        configuration.applicationNameForUserAgent = "Version/26.0 Mobile/15E148 Safari/604.1"
+        configuration.applicationNameForUserAgent = UserAgent.applicationName
+        #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         #endif
         return configuration

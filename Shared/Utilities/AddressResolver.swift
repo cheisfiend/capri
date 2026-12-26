@@ -12,17 +12,16 @@ import Foundation
 /// This type has no platform dependencies so it can be shared with a future iOS app.
 public enum AddressResolver {
 
-    public static var searchTemplate = "https://duckduckgo.com/?q=%@"
-
     private static let knownSchemes: Set<String> = [
         "http", "https", "file", "about", "data", "blob", "ftp", "mailto"
     ]
 
-    public static func url(for rawInput: String) -> URL? {
+    /// - Parameter searchTemplate: The search engine's address, with `%@` where the words go.
+    public static func url(for rawInput: String, searchTemplate: String) -> URL? {
         let input = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return nil }
         // 4. Everything that isn't an address is a search.
-        return address(for: input) ?? searchURL(for: input)
+        return address(for: input) ?? searchURL(for: input, template: searchTemplate)
     }
 
     /// The address the user typed, or nil when the text is a search.
@@ -61,13 +60,13 @@ public enum AddressResolver {
         return isLocalHost(host)
     }
 
-    public static func searchURL(for query: String) -> URL? {
+    public static func searchURL(for query: String, template: String) -> URL? {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&+=?#")
         guard let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) else {
             return nil
         }
-        return URL(string: searchTemplate.replacingOccurrences(of: "%@", with: encoded))
+        return URL(string: template.replacingOccurrences(of: "%@", with: encoded))
     }
 
     /// A short, friendly version of a URL for display, e.g. `apple.com/mac`.

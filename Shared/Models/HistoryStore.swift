@@ -19,7 +19,9 @@ final class HistoryStore: ObservableObject {
     static let shared = HistoryStore()
 
     /// Newest first.
-    @Published private(set) var entries: [HistoryEntry]
+    @Published private(set) var entries: [HistoryEntry] { didSet { revision += 1 } }
+    /// Goes up with every change, which is quicker to compare than the entries.
+    private(set) var revision = 0
 
     /// Oldest visits are dropped past this many.
     static let limit = 20_000
@@ -71,7 +73,9 @@ final class HistoryStore: ObservableObject {
         return result
     }
 
-    func search(_ text: String) -> [HistoryEntry] {
+    func search(_ text: String) -> [HistoryEntry] { Self.search(text, in: entries) }
+
+    nonisolated static func search(_ text: String, in entries: [HistoryEntry]) -> [HistoryEntry] {
         let query = text.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return entries }
         return entries.filter {
