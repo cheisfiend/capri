@@ -74,9 +74,7 @@ private struct DownloadRow: View {
                 iconButton("magnifyingglass", help: "Show in Finder", action: showInFinder)
             }
             if item.isRunning || isHovering {
-                iconButton("xmark", help: item.isRunning ? "Cancel Download" : "Remove from List") {
-                    if item.isRunning { downloads.cancel(item) } else { downloads.remove(item) }
-                }
+                iconButton("xmark", help: removeTitle, action: remove)
             }
         }
         .padding(.horizontal, 8)
@@ -86,18 +84,53 @@ private struct DownloadRow: View {
                 .fill(Color.primary.opacity(isHovering ? 0.05 : 0))
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { if item.state == .finished, let url = item.fileURL { NSWorkspace.shared.open(url) } }
+        .onTapGesture(count: 2, perform: open)
         .onHover { isHovering = $0 }
         .contextMenu {
             if item.state == .finished {
-                Button("Open") { if let url = item.fileURL { NSWorkspace.shared.open(url) } }
+                Button("Open", action: open)
                 Button("Show in Finder", action: showInFinder)
             }
-            Button(item.isRunning ? "Cancel Download" : "Remove from List") {
-                if item.isRunning { downloads.cancel(item) } else { downloads.remove(item) }
-            }
+            Button(removeTitle, action: remove)
         }
         .help(helpText)
+        .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .focusable(interactions: .activate)
+        .onKeyPress(keys: [.space, .return]) { _ in
+            open()
+            return .handled
+        }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+            remove()
+            return .handled
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.fileName)
+        .accessibilityValue(spokenStatus)
+        .accessibilityAddTraits(item.state == .finished ? .isButton : [])
+        .accessibilityAction(.default, open)
+        .accessibilityActions {
+            if item.state == .finished { Button("Show in Finder", action: showInFinder) }
+            Button(removeTitle, action: remove)
+        }
+    }
+
+    private var removeTitle: String { item.isRunning ? "Cancel Download" : "Remove from List" }
+
+    private func remove() {
+        if item.isRunning { downloads.cancel(item) } else { downloads.remove(item) }
+    }
+
+    private func open() {
+        if item.state == .finished, let url = item.fileURL { NSWorkspace.shared.open(url) }
+    }
+
+    private var spokenStatus: String {
+        switch item.state {
+        case .running: item.progress.map { "Downloading, \(Int($0 * 100)) percent" } ?? "Downloading"
+        case .failed(let reason): "\(status). \(reason)"
+        default: status
+        }
     }
 
     private func iconButton(_ name: String, help: String, action: @escaping () -> Void) -> some View {

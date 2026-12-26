@@ -24,6 +24,8 @@ private struct PanelGlass: ViewModifier {
     var tint: Color?
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -34,17 +36,18 @@ private struct PanelGlass: ViewModifier {
 
         content
             .background {
-                #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
-                    shape
-                        .fill(.clear)
-                        .glassEffect(.regular.tint(frost), in: shape)
+                if isOpaque {
+                    shape.fill(Color(nsColor: .windowBackgroundColor))
+                    if let tint { shape.fill(tint.opacity(0.12)) }
                 } else {
-                    shape.fill(.regularMaterial)
+                    glass(in: shape, frost: frost)
                 }
-                #else
-                shape.fill(.regularMaterial)
-                #endif
+            }
+            .overlay {
+                // A clear edge for Increase Contrast, in place of the lit rim.
+                if contrast == .increased {
+                    shape.strokeBorder(Color.primary.opacity(0.7), lineWidth: 1).allowsHitTesting(false)
+                }
             }
             .overlay {
                 // A lit rim, brightest along the top-left as if light falls on the glass.
@@ -65,6 +68,21 @@ private struct PanelGlass: ViewModifier {
             // Two shadows: a tight one that defines the edge, and a wide, soft one for depth.
             .shadow(color: .black.opacity(isFloating ? 0.18 : 0.06), radius: 1.5, x: 0, y: 1)
             .shadow(color: .black.opacity(isFloating ? 0.30 : 0), radius: 28, x: 0, y: 14)
+    }
+
+    @ViewBuilder
+    private func glass(in shape: RoundedRectangle, frost: Color) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            shape
+                .fill(.clear)
+                .glassEffect(.regular.tint(frost), in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+        }
+        #else
+        shape.fill(.regularMaterial)
+        #endif
     }
 }
 
