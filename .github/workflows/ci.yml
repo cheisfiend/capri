@@ -1,8 +1,11 @@
 name: CI
 
+# Mac runners are scarce, so each change is built once: with its pull request, and again on main.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,11 +27,16 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.app
           xcodebuild -version
 
-      - name: Build
+      - name: Build and test
         run: |
           set -o pipefail
-          xcodebuild -project Capri.xcodeproj -scheme "Capri iOS" -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/build" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
+          simulator="$(xcrun simctl list devices available | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | tail -1)"
+          if [[ -z "$simulator" ]]; then
+            echo "::error::This runner has no iPhone simulator."
+            exit 1
+          fi
+          xcodebuild -project Capri.xcodeproj -scheme "Capri iOS" -destination "platform=iOS Simulator,id=$simulator" \
+            -derivedDataPath "$RUNNER_TEMP/build" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test
 
   test:
     name: Xcode ${{ matrix.xcode }}
