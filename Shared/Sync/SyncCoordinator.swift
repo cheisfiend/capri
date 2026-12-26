@@ -303,7 +303,7 @@ final class SyncCoordinator {
                 workspace.selectedIndex = workspaces[workspace.id].map { min($0.selectedIndex, max(workspace.tabs.count - 1, 0)) } ?? 0
                 return workspace
             })
-            removed.compactMap(UUID.init(uuidString:)).forEach(workspaces.remove)
+            removed.compactMap(UUID.init(uuidString:)).forEach { workspaces.remove($0) }
         case .setting:
             settings.values = SyncedSettings.applying(
                 Dictionary(items.map { ($0.id.key, $0.payload) }) { $1 }, removing: removed, to: settings.values

@@ -260,9 +260,12 @@ final class BrowserWindowState: ObservableObject {
 
     /// A short confirmation at the top of the page, such as "Address Copied".
     @Published private(set) var notice: String?
+    /// Takes back what the notice is about. It then stays longer, with an Undo button.
+    private(set) var undoNotice: (() -> Void)?
     private var noticeTask: Task<Void, Never>?
 
-    func show(notice text: String) {
+    func show(notice text: String, undo: (() -> Void)? = nil) {
+        undoNotice = undo
         notice = text
         if let window {
             NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
@@ -271,9 +274,21 @@ final class BrowserWindowState: ObservableObject {
         }
         noticeTask?.cancel()
         noticeTask = Task {
-            try? await Task.sleep(for: .seconds(1.4))
-            if !Task.isCancelled { notice = nil }
+            try? await Task.sleep(for: .seconds(undo == nil ? 1.4 : 8))
+            if !Task.isCancelled { hideNotice() }
         }
+    }
+
+    func undoFromNotice() {
+        let undo = undoNotice
+        hideNotice()
+        undo?()
+    }
+
+    private func hideNotice() {
+        noticeTask?.cancel()
+        undoNotice = nil
+        notice = nil
     }
 
     func copyCurrentURL() {

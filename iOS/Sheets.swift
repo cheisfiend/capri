@@ -147,6 +147,7 @@ private struct FolderList: View {
     let folderID: BookmarkNode.ID
     @ObservedObject private var store = BookmarkStore.shared
     @State private var renaming: BookmarkNode?
+    @State private var deleting: BookmarkNode?
     @State private var newTitle = ""
 
     var body: some View {
@@ -167,7 +168,11 @@ private struct FolderList: View {
                     }
                 }
                 .swipeActions {
-                    Button("Delete", role: .destructive) { store.delete([node.id]) }
+                    // A folder can hold a lot, so that gets a question first.
+                    Button("Delete", role: node.isFolder ? nil : .destructive) {
+                        if node.children?.isEmpty == false { deleting = node } else { store.delete([node.id]) }
+                    }
+                    .tint(.red)
                     Button("Rename") {
                         newTitle = node.title
                         renaming = node
@@ -181,6 +186,12 @@ private struct FolderList: View {
         }
         .navigationTitle(folder?.title ?? "Bookmarks")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Delete Folder?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { node in
+            Button("Delete", role: .destructive) { store.delete([node.id]) }
+            Button("Cancel", role: .cancel) {}
+        } message: { node in
+            Text("“\(node.title)” and everything in it will be deleted.")
+        }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { node in
             TextField("Name", text: $newTitle)
             Button("Rename") { store.rename(node.id, to: newTitle) }

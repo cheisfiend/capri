@@ -45,13 +45,20 @@ struct BrowserView: View {
         }
         .overlay(alignment: .top) {
             if let notice = state.notice {
-                Label(notice, systemImage: "checkmark")
+                HStack(spacing: 12) {
+                    Label(notice, systemImage: "checkmark")
+                    if state.undoNotice != nil {
+                        Button("Undo") { state.undoFromNotice() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.tint)
+                    }
+                }
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 14)
                     .frame(height: 32)
                     .panelGlass(cornerRadius: 16, isFloating: true)
                     .padding(.top, 14)
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(state.undoNotice != nil)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -94,7 +101,9 @@ struct BrowserView: View {
             state.trafficLights?.setVisible(visible, slides: !reduceMotion)
         }
         .sheet(item: $state.bookmarkDraft) { draft in
-            BookmarkEditorSheet(draft: draft)
+            BookmarkEditorSheet(draft: draft) { removed in
+                state.show(notice: "Bookmark Removed") { BookmarkStore.shared.restore(removed) }
+            }
         }
         .sheet(item: $state.workspaceDraft) { draft in
             WorkspaceEditor(draft: draft) { state.save($0) }

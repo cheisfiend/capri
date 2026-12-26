@@ -40,6 +40,8 @@ struct BookmarkDraft: Identifiable {
 /// The sheet for adding a bookmark or changing one: name, address, folder and tags.
 struct BookmarkEditorSheet: View {
     @State var draft: BookmarkDraft
+    /// Told what was deleted, so the caller can offer to bring it back.
+    let onDelete: ([RemovedBookmark]) -> Void
     @ObservedObject private var store = BookmarkStore.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -73,7 +75,7 @@ struct BookmarkEditorSheet: View {
             HStack {
                 if let id = draft.existingID {
                     Button("Remove Bookmark", role: .destructive) {
-                        store.delete([id])
+                        onDelete(store.delete([id]))
                         dismiss()
                     }
                 }

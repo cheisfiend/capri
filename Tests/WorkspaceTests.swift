@@ -142,4 +142,20 @@ final class WorkspaceTests: CapriTestCase {
         window.move(window.tabs[0], toWorkspace: shared.id)
         XCTAssertEqual(store[shared.id]?.tabs, [])
     }
+
+    func testADeletedWorkspaceComesBackWithItsTabs() throws {
+        let store = WorkspaceStore.shared, tabs = TabStore()
+        let first = store.add(name: "First"), second = store.add(name: "Second")
+        tabs.open(workspace: first.id)
+        tabs.selectedTab?.load(URL(string: "https://capri.invalid/a")!)
+        let removed = try XCTUnwrap(store.remove(first.id))
+        XCTAssertNil(tabs.workspaceID)
+        XCTAssertEqual(removed.workspace.tabs.map(\.url), [URL(string: "https://capri.invalid/a")!], "As they were at that moment")
+        store.restore(removed.workspace, at: removed.index)
+        XCTAssertEqual(store.workspaces.map(\.id), [first.id, second.id])
+        tabs.open(workspace: first.id)
+        XCTAssertEqual(tabs.tabs.map(\.url), [URL(string: "https://capri.invalid/a")!])
+        tabs.closeAll()
+        XCTAssertNil(store.remove(UUID()))
+    }
 }

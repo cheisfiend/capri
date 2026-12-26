@@ -112,7 +112,16 @@ extension BrowserWindowState {
         delete.hasDestructiveAction = true
         delete.keyEquivalent = ""
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        ask(alert) { if $0 == .alertFirstButtonReturn { WorkspaceStore.shared.remove(workspace.id) } }
+        ask(alert) { if $0 == .alertFirstButtonReturn { self.delete(workspace) } }
+    }
+
+    private func delete(_ workspace: Workspace) {
+        let wasOnScreen = tabs.workspaceID == workspace.id
+        guard let removed = WorkspaceStore.shared.remove(workspace.id) else { return }
+        show(notice: "“\(removed.workspace.name)” Deleted") { [weak self] in
+            WorkspaceStore.shared.restore(removed.workspace, at: removed.index)
+            if wasOnScreen { self?.open(workspace: removed.workspace.id) }
+        }
     }
 
     private func ask(_ alert: NSAlert, then act: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
