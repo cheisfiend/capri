@@ -6,6 +6,23 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		B2CA5E570000000000000010 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46506A228626EA0A8DA53D1C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 716286BBFE8EB9AD9C6C9DFF;
+			remoteInfo = "Capri";
+		};
+		B3CA5E570000000000000010 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46506A228626EA0A8DA53D1C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 105000000000000000000006;
+			remoteInfo = "Capri iOS";
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		A1CA5E570000000000000001 /* CapriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CapriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		40C8835A454DD08171440FA8 /* Capri.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Capri.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -13,6 +30,8 @@
 		739B91CFC7207BD52DB5066C /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		105000000000000000000001 /* Capri.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Capri.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0F1600000000000000000A1 /* Capri.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Capri.xcconfig; sourceTree = "<group>"; };
+		B2CA5E570000000000000001 /* CapriAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CapriAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B3CA5E570000000000000001 /* CapriMobileTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CapriMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -36,6 +55,21 @@
 			path = iOS;
 			sourceTree = "<group>";
 		};
+		B1CA5E570000000000000001 /* TestSupport */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TestSupport;
+			sourceTree = "<group>";
+		};
+		B2CA5E570000000000000002 /* AppTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AppTests;
+			sourceTree = "<group>";
+		};
+		B3CA5E570000000000000002 /* MobileTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MobileTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +88,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		105000000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B2CA5E570000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3CA5E570000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -81,6 +129,9 @@
 				D6B3D8DF9914E2F410AD171F /* macOS */,
 				105000000000000000000002 /* iOS */,
 				A1CA5E570000000000000002 /* Tests */,
+				B2CA5E570000000000000002 /* AppTests */,
+				B3CA5E570000000000000002 /* MobileTests */,
+				B1CA5E570000000000000001 /* TestSupport */,
 				E948071D065CC9CE9449B481 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -91,6 +142,8 @@
 				40C8835A454DD08171440FA8 /* Capri.app */,
 				105000000000000000000001 /* Capri.app */,
 				A1CA5E570000000000000001 /* CapriTests.xctest */,
+				B2CA5E570000000000000001 /* CapriAppTests.xctest */,
+				B3CA5E570000000000000001 /* CapriMobileTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -135,6 +188,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A1CA5E570000000000000002 /* Tests */,
+				B1CA5E570000000000000001 /* TestSupport */,
 				D217F6B2063088A08AC4D9F8 /* Shared */,
 			);
 			name = CapriTests;
@@ -167,6 +221,54 @@
 			productReference = 105000000000000000000001 /* Capri.app */;
 			productType = "com.apple.product-type.application";
 		};
+		B2CA5E570000000000000006 /* CapriAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2CA5E570000000000000007 /* Build configuration list for PBXNativeTarget "CapriAppTests" */;
+			buildPhases = (
+				B2CA5E570000000000000005 /* Sources */,
+				B2CA5E570000000000000003 /* Frameworks */,
+				B2CA5E570000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B2CA5E570000000000000011 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B2CA5E570000000000000002 /* AppTests */,
+				B1CA5E570000000000000001 /* TestSupport */,
+			);
+			name = CapriAppTests;
+			packageProductDependencies = (
+			);
+			productName = CapriAppTests;
+			productReference = B2CA5E570000000000000001 /* CapriAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B3CA5E570000000000000006 /* CapriMobileTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B3CA5E570000000000000007 /* Build configuration list for PBXNativeTarget "CapriMobileTests" */;
+			buildPhases = (
+				B3CA5E570000000000000005 /* Sources */,
+				B3CA5E570000000000000003 /* Frameworks */,
+				B3CA5E570000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B3CA5E570000000000000011 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B3CA5E570000000000000002 /* MobileTests */,
+				B1CA5E570000000000000001 /* TestSupport */,
+			);
+			name = CapriMobileTests;
+			packageProductDependencies = (
+			);
+			productName = CapriMobileTests;
+			productReference = B3CA5E570000000000000001 /* CapriMobileTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -185,6 +287,14 @@
 					};
 					105000000000000000000006 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					B2CA5E570000000000000006 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 716286BBFE8EB9AD9C6C9DFF;
+					};
+					B3CA5E570000000000000006 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 105000000000000000000006;
 					};
 				};
 			};
@@ -205,6 +315,8 @@
 				716286BBFE8EB9AD9C6C9DFF /* Capri */,
 				A1CA5E570000000000000006 /* CapriTests */,
 				105000000000000000000006 /* Capri iOS */,
+				B2CA5E570000000000000006 /* CapriAppTests */,
+				B3CA5E570000000000000006 /* CapriMobileTests */,
 			);
 		};
 /* End PBXProject section */
@@ -225,6 +337,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		105000000000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B2CA5E570000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3CA5E570000000000000004 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -255,7 +381,34 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2CA5E570000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3CA5E570000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B2CA5E570000000000000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 716286BBFE8EB9AD9C6C9DFF /* Capri */;
+			targetProxy = B2CA5E570000000000000010 /* PBXContainerItemProxy */;
+		};
+		B3CA5E570000000000000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 105000000000000000000006 /* Capri iOS */;
+			targetProxy = B3CA5E570000000000000010 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		395F72F3E98C30AD29FDA169 /* Debug */ = {
@@ -496,6 +649,76 @@
 			};
 			name = Release;
 		};
+		B2CA5E570000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri.CapriAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) HOSTED_TESTS";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Capri.app/Contents/MacOS/Capri";
+			};
+			name = Debug;
+		};
+		B2CA5E570000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri.CapriAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) HOSTED_TESTS";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Capri.app/Contents/MacOS/Capri";
+			};
+			name = Release;
+		};
+		B3CA5E570000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri.CapriMobileTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) HOSTED_TESTS";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Capri.app/Capri";
+			};
+			name = Debug;
+		};
+		B3CA5E570000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cheisfiend.capri.CapriMobileTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) HOSTED_TESTS";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Capri.app/Capri";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -531,6 +754,24 @@
 			buildConfigurations = (
 				105000000000000000000008 /* Debug */,
 				105000000000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B2CA5E570000000000000007 /* Build configuration list for PBXNativeTarget "CapriAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2CA5E570000000000000008 /* Debug */,
+				B2CA5E570000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B3CA5E570000000000000007 /* Build configuration list for PBXNativeTarget "CapriMobileTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B3CA5E570000000000000008 /* Debug */,
+				B3CA5E570000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

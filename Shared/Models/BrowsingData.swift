@@ -6,12 +6,15 @@ import WebKit
 @MainActor
 enum BrowsingData {
 
+    /// Where websites keep their cookies and storage, outside private windows. Tests use another one.
+    static var websiteData = WKWebsiteDataStore.default()
+
     /// Every kind of website data WebKit keeps.
     static var allWebsiteDataTypes: Set<String> { WKWebsiteDataStore.allWebsiteDataTypes() }
 
     /// Removes all cookies, caches and site storage for every website.
     static func removeAllWebsiteData() async {
-        await WKWebsiteDataStore.default().removeData(ofTypes: allWebsiteDataTypes, modifiedSince: .distantPast)
+        await websiteData.removeData(ofTypes: allWebsiteDataTypes, modifiedSince: .distantPast)
     }
 
     /// Removes caches only, keeping sign-ins and site storage.
@@ -20,7 +23,7 @@ enum BrowsingData {
             WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache,
             WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeOfflineWebApplicationCache,
         ]
-        await WKWebsiteDataStore.default().removeData(ofTypes: caches, modifiedSince: .distantPast)
+        await websiteData.removeData(ofTypes: caches, modifiedSince: .distantPast)
     }
 
     /// Removes history since the given date, or all of it when nil, along with the recently

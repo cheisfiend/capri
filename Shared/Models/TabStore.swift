@@ -610,7 +610,7 @@ final class TabStore: ObservableObject {
 
     private static func makeConfiguration(isPrivate: Bool) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : BrowsingData.websiteData
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.applicationNameForUserAgent = UserAgent.applicationName
         #if os(iOS)

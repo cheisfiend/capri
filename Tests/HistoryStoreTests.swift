@@ -111,4 +111,28 @@ final class HistoryStoreTests: CapriTestCase {
         XCTAssertEqual(sections.map(\.kind.showsDate), [false, false, false, true])
         XCTAssertEqual(HistoryStore.search("/90", in: entries).count, 1)
     }
+
+    func testErasingEverythingKeepsOnlyBookmarksAndSettings() async throws {
+        let server = try await TestServer(pages: ["/a": .init(body: "<title>Alpha</title>", headers: ["Content-Type": "text/html", "Set-Cookie": "id=1"])])
+        let store = TabStore(initialURL: server.url("/a"))
+        await wait("the page") { store.tabs[0].title == "Alpha" }
+        let cookies = store.configuration.websiteDataStore.httpCookieStore
+        let before = await cookies.allCookies()
+        XCTAssertEqual(before.map(\.name), ["id"])
+        SettingsStore.shared.values.appearance = .dark
+        let bookmark = BookmarkStore.shared.addBookmark(title: "Kept", url: URL(string: "https://kept.example")!)
+        defer { BookmarkStore.shared.delete([bookmark]) }
+        FaviconStore.shared.save(Data([1]), forPageAt: server.url("/a"))
+        store.closeAll()
+        XCTAssertEqual(ClosedTabList.shared.items.count, 1)
+
+        await BrowsingData.eraseAll()
+        let after = await cookies.allCookies()
+        XCTAssertTrue(after.isEmpty)
+        XCTAssertTrue(HistoryStore.shared.entries.isEmpty)
+        XCTAssertTrue(ClosedTabList.shared.items.isEmpty)
+        XCTAssertTrue(FaviconStore.shared.icons.isEmpty)
+        XCTAssertNotNil(BookmarkStore.shared.node(bookmark))
+        XCTAssertEqual(SettingsStore.shared.values.appearance, .dark)
+    }
 }

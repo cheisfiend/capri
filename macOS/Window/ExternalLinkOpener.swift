@@ -10,19 +10,26 @@ final class ExternalLinkOpener {
     private static let trustedSchemes: Set<String> = ["mailto", "tel", "sms", "facetime", "facetime-audio"]
     private var isAsking = false
 
+    /// What the opener needs from the system. Tests put their own in place.
+    var appForURL: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var ask: (NSAlert, NSWindow, @escaping @MainActor @Sendable (NSApplication.ModalResponse) -> Void) -> Void = { alert, window, answer in
+        alert.beginSheetModal(for: window) { response in MainActor.assumeIsolated { answer(response) } }
+    }
+
     func open(_ url: URL, from source: ExternalLinkSource, in window: NSWindow?) {
         guard !isAsking, let scheme = url.scheme?.lowercased(),
-              let app = NSWorkspace.shared.urlForApplication(toOpen: url),
+              let app = appForURL(url),
               app != Bundle.main.bundleURL else { return }
 
         let host: String?
         switch source {
         case .user:
-            NSWorkspace.shared.open(url)
+            openURL(url)
             return
         case .page(let site, let isClick):
             if isClick && Self.trustedSchemes.contains(scheme) {
-                NSWorkspace.shared.open(url)
+                openURL(url)
                 return
             }
             host = site
@@ -36,11 +43,9 @@ final class ExternalLinkOpener {
         alert.addButton(withTitle: "Cancel")
         guard let window else { return }
         isAsking = true
-        alert.beginSheetModal(for: window) { [weak self] response in
-            MainActor.assumeIsolated {
-                self?.isAsking = false
-                if response == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
-            }
+        ask(alert, window) { [weak self, openURL] response in
+            self?.isAsking = false
+            if response == .alertFirstButtonReturn { openURL(url) }
         }
     }
 }

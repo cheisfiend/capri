@@ -6,6 +6,7 @@ struct CapriApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        TestHost.prepare()
         // Capri has its own tabs in the side panel, so turn off AppKit's window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
         // Capri reopens its own windows (see SessionStore). Without this macOS would also bring

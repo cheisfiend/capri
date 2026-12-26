@@ -10,6 +10,7 @@ struct CapriMobileApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        TestHost.prepare()
         BrowserTab.makeWebView = { configuration in
             let webView = WKWebView(frame: .zero, configuration: configuration)
             webView.isFindInteractionEnabled = true
