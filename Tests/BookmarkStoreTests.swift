@@ -58,4 +58,32 @@ final class BookmarkStoreTests: CapriTestCase {
         store.delete([b, store.root.id])
         XCTAssertEqual(store.root.children?.map(\.title), ["z", "a"])
     }
+
+    func testDeletingCanBeUndoneAndDoneAgain() {
+        let store = BookmarkStore(folder: folder), undo = UndoManager()
+        func add(_ title: String, to id: BookmarkNode.ID? = nil) -> BookmarkNode.ID {
+            store.addBookmark(title: title, url: URL(string: "https://\(title).example")!, to: id)
+        }
+        let first = add("a"), inFolder = store.addFolder(title: "Folder"), inside = add("b", to: inFolder), last = add("c")
+        let before = store.root
+
+        // A bookmark whose folder goes too comes back inside it, once.
+        store.delete([first, inFolder, inside, last], undoManager: undo)
+        XCTAssertEqual(store.root.children, [])
+        let new = add("new")
+        undo.undo()
+        XCTAssertEqual(store.root.children?.map(\.id), [first, inFolder, last, new], "What came later stays")
+        XCTAssertEqual(store.node(inFolder), before.children?[1])
+        undo.redo()
+        XCTAssertEqual(store.root.children?.map(\.id), [new])
+        undo.undo()
+        XCTAssertEqual(store.root.children?.map(\.id), [first, inFolder, last, new])
+
+        // Without its folder, an item goes to the top level.
+        let removed = store.delete([inside])
+        store.delete([inFolder])
+        store.restore(removed)
+        store.restore(removed)
+        XCTAssertEqual(store.root.children?.map(\.id), [first, last, new, inside])
+    }
 }

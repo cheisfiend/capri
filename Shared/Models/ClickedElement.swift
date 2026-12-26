@@ -9,7 +9,7 @@ struct ClickedElement: Equatable {
     var selection = ""
 
     static let handlerName = "capriContextMenu"
-    static let world = WKContentWorld.world(name: "Capri")
+    @MainActor static let world = WKContentWorld.world(name: "Capri")
 
     init() {}
 
@@ -20,7 +20,7 @@ struct ClickedElement: Equatable {
         selection = (body["selection"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static var script: WKUserScript {
+    @MainActor static var script: WKUserScript {
         WKUserScript(source: """
         addEventListener("contextmenu", (event) => {
           const path = event.composedPath();
@@ -32,7 +32,24 @@ struct ClickedElement: Equatable {
             selection: String(getSelection()).slice(0, 500),
           });
         }, true);
+        // The page can't see or change this, and events it makes up itself aren't trusted.
+        for (const type of ["pointerdown", "pointerup", "click", "keydown", "touchend"]) {
+          addEventListener(type, (event) => { if (event.isTrusted) \(gestureTime) = performance.now(); }, true);
+        }
         """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
+    }
+}
+
+extension ClickedElement {
+    /// Where the script keeps the time of the user's last click or key press in the frame.
+    static let gestureTime = "globalThis.capriGestureTime"
+
+    /// Whether the user clicked or typed in a frame within the last few seconds.
+    @MainActor
+    static func hadRecentGesture(in frame: WKFrameInfo, of webView: WKWebView) async -> Bool {
+        let script = "return performance.now() - (\(gestureTime) ?? -Infinity) < 5000"
+        let result = try? await webView.callAsyncJavaScript(script, in: frame, contentWorld: world)
+        return result as? Bool == true
     }
 }
 

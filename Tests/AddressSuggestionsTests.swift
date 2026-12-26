@@ -76,4 +76,14 @@ final class AddressSuggestionsTests: CapriTestCase {
         suggester.end()
         XCTAssertFalse(suggester.isActive)
     }
+
+    func testAnAddressThatCouldBeAFileOffersASearch() async {
+        let suggester = AddressSuggester()
+        suggester.begin(tabs: [], bookmarks: [.bookmark("Readme", url: url("https://a.example/readme.md"))], history: [])
+        suggester.update("readme.md")
+        await wait("suggestions") { suggester.suggestions.count == 2 }
+        XCTAssertEqual(suggester.suggestions.map(\.source), [.search, .bookmark])
+        XCTAssertEqual(suggester.suggestions[0].url, SettingsStore.shared.values.searchURL(for: "readme.md"))
+        suggester.end()
+    }
 }

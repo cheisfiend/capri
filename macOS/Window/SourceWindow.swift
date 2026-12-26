@@ -6,11 +6,21 @@ final class SourceWindow: NSObject, NSWindowDelegate {
 
     private static var open: Set<SourceWindow> = []
     private let window: NSWindow
+    /// The private window the page is in. Its source goes away with it.
+    private weak var privateOwner: BrowserWindowState?
 
-    static func show(_ source: String, title: String) {
-        let source = SourceWindow(source, title: title)
+    static func show(_ source: String, title: String, from owner: BrowserWindowState) {
+        // The private window may have closed while the source was loading.
+        guard !owner.isPrivate || !owner.isClosed else { return }
+        let source = SourceWindow(source, title: owner.isPrivate ? "\(title) (Private)" : title)
+        source.privateOwner = owner.isPrivate ? owner : nil
         open.insert(source)
         source.window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Closes the source windows of a private window that is closing.
+    static func closeAll(from owner: BrowserWindowState) {
+        open.filter { $0.privateOwner === owner }.forEach { $0.window.close() }
     }
 
     private init(_ source: String, title: String) {

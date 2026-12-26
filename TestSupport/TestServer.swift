@@ -1,55 +1,5 @@
 import Foundation
 import Network
-import WebKit
-import XCTest
-
-/// Points Capri's stores at a temporary folder, so tests never touch real browsing data.
-@MainActor
-class CapriTestCase: XCTestCase {
-    private static let sandbox: URL = {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("CapriTests-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
-    }()
-
-    /// Blocking without any lists, so tests don't compile the full ones or go online.
-    private static let blockers = ContentBlockers(
-        files: FilterListFiles(builtIn: sandbox, folder: sandbox, fetch: { _ in throw FilterListError.download }),
-        store: WKContentRuleListStore(url: sandbox)
-    )
-
-    /// A fresh folder for one test.
-    private(set) var folder: URL!
-
-    override func setUp() async throws {
-        StorageLocation.folder = Self.sandbox
-        ContentBlockers.shared = Self.blockers
-        folder = Self.sandbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        SettingsStore.shared.values = BrowserSettings()
-        WorkspaceStore.shared = WorkspaceStore(folder: folder)
-        HistoryStore.shared.clear(since: nil)
-        ClosedTabList.shared.removeAll()
-    }
-
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: folder)
-    }
-
-    /// Waits for a condition, checking often, and fails when it doesn't come true in time.
-    func wait(_ what: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line,
-              until condition: () -> Bool) async {
-        let deadline = Date.now.addingTimeInterval(timeout)
-        while !condition() {
-            if Date.now > deadline {
-                XCTFail("Timed out waiting for \(what)", file: file, line: line)
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-    }
-}
 
 /// A tiny web server on this Mac, so page loads in tests don't need the internet.
 final class TestServer: @unchecked Sendable {
@@ -59,6 +9,10 @@ final class TestServer: @unchecked Sendable {
         var status = "200 OK"
         /// Seconds before the answer is sent, for pages with slow parts.
         var delay: TimeInterval = 0
+        /// The name and password it takes, as `name:password`. Without them it answers 401.
+        var signIn: String?
+        /// Breaks the connection after the body, as if the network went away, by promising more.
+        var isCutShort = false
     }
 
     private let listener: NWListener
@@ -89,8 +43,9 @@ final class TestServer: @unchecked Sendable {
 
     deinit { listener.cancel() }
 
-    func url(_ path: String) -> URL {
-        URL(string: "http://localhost:\(listener.port!.rawValue)\(path)")!
+    /// With another `host`, such as 127.0.0.1, the same page belongs to another site.
+    func url(_ path: String, host: String = "localhost") -> URL {
+        URL(string: "http://\(host):\(listener.port!.rawValue)\(path)")!
     }
 
     private func receive(_ connection: NWConnection, _ buffer: Data) {
@@ -103,9 +58,14 @@ final class TestServer: @unchecked Sendable {
             }
             let path = text.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
             self.hits.append(path)
-            let page = self.pages[path] ?? Page(body: "missing", status: "404 Not Found")
+            var page = self.pages[path] ?? Page(body: "missing", status: "404 Not Found")
+            if let signIn = page.signIn, !text.contains("Basic \(Data(signIn.utf8).base64EncodedString())") {
+                page = Page(body: "<title>Denied</title>", headers: ["Content-Type": "text/html", "WWW-Authenticate": "Basic realm=\"Attic\""],
+                            status: "401 Unauthorized")
+            }
             let body = Data(page.body.utf8)
-            var head = "HTTP/1.1 \(page.status)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
+            let length = body.count + (page.isCutShort ? 1_000 : 0)
+            var head = "HTTP/1.1 \(page.status)\r\nContent-Length: \(length)\r\nConnection: close\r\n"
             for (name, value) in page.headers { head += "\(name): \(value)\r\n" }
             let response = Data((head + "\r\n").utf8) + body
             self.queue.asyncAfter(deadline: .now() + page.delay) {

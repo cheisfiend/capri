@@ -2,12 +2,16 @@ import SwiftUI
 
 /// Capri's question when a site asks for the camera, microphone, location or notifications.
 /// Sits at the top of the page, so it is clear which page is asking.
+///
+/// The page decides when this appears, so nothing the user was about to do can answer it: no
+/// button takes Return, and clicks don't count for a moment.
 struct PermissionPrompt: View {
     let request: PermissionRequest
     let isPrivate: Bool
     let answer: (_ allowed: Bool, _ remember: Bool) -> Void
 
-    @State private var remember = true
+    @State private var remember = false
+    @State private var isReady = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -40,13 +44,18 @@ struct PermissionPrompt: View {
                 Button("Don't Allow") { answer(false, remember) }
                     .keyboardShortcut(.cancelAction)
                 Button("Allow") { answer(true, remember) }
-                    .keyboardShortcut(.defaultAction)
             }
             .controlSize(.regular)
+            .allowsHitTesting(isReady)
+            .disabled(!isReady)
         }
         .padding(16)
         .frame(width: 400)
         .panelGlass(cornerRadius: 16, isFloating: true)
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            isReady = true
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Permission request")
     }

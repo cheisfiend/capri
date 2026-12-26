@@ -20,9 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set up early so a click on a website's notification reaches Capri even at launch.
-        _ = WebNotifications.shared
+        WebNotifications.shared.onOpenPage = { LinkRouter.shared.open([$0]) }
 
         BrowsingData.clearAppNetworkData()
+        PageSource.removeLeftovers()
         keepBlockListsFresh()
         CloudSync.shared.start()
         // Tells iCloud where to send word of changes from other devices.
@@ -51,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let running = DownloadManager.shared.runningCount
+        let running = TabStore.runningDownloads
         guard running > 0 else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = running == 1 ? "A download is still running." : "\(running) downloads are still running."

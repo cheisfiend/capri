@@ -7,6 +7,7 @@ struct BrowserScreen: View {
     @ObservedObject var model: BrowserModel
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
+    @ObservedObject private var storage = StorageProblems.shared
 
     var body: some View {
         Group {
@@ -42,7 +43,13 @@ struct BrowserScreen: View {
             Button("Open") { UIApplication.shared.open(link.url) }
             Button("Cancel", role: .cancel) {}
         } message: { link in
-            Text("\(link.host) wants to open a link in another app.")
+            Text("\(link.host ?? "A page") wants to open a link in another app.")
+        }
+        .alert("Problem with Capri's Files", isPresented: Binding(get: { storage.current != nil }, set: { if !$0 { storage.dismiss() } }),
+               presenting: storage.current) { _ in
+            Button("OK") {}
+        } message: { problem in
+            Text(problem.message)
         }
     }
 
@@ -121,7 +128,12 @@ private struct TabPage: View {
 
     /// An alert can't appear over a sheet, so it waits until that is closed.
     private var dialog: PageDialog? { model.sheet == nil ? tab.dialogs.first : nil }
-    private var permission: PermissionRequest? { model.sheet == nil && dialog == nil ? tab.permissionRequests.first : nil }
+    private var signIn: SignInRequest? { model.sheet == nil && dialog == nil ? tab.signInRequests.first : nil }
+    private var permission: PermissionRequest? {
+        model.sheet == nil && dialog == nil && signIn == nil ? tab.permissionRequests.first : nil
+    }
+    @State private var userName = ""
+    @State private var password = ""
 
     var body: some View {
         content
@@ -143,12 +155,20 @@ private struct TabPage: View {
             .onChange(of: dialog?.id, initial: true) {
                 if case .prompt(let text)? = dialog?.kind { answerText = text } else { answerText = "" }
             }
+            .alert(signIn.map { "Sign in to \($0.host)" } ?? "Sign in", isPresented: .constant(signIn != nil), presenting: signIn) { request in
+                TextField("Name", text: $userName)
+                    .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Password", text: $password).textContentType(.password)
+                Button("Sign In") { tab.signIn(request, user: userName, password: password) }
+                Button("Cancel", role: .cancel) { tab.declineSignIn(request) }
+            } message: { Text($0.explanation) }
+            .onChange(of: signIn?.id) { (userName, password) = ("", "") }
             .alert("Allow this website?", isPresented: .constant(permission != nil), presenting: permission) { request in
                 Button("Allow Once") { tab.answer(request, allowed: true, remember: false) }
                 if !model.isPrivate {
                     Button("Always Allow") { tab.answer(request, allowed: true, remember: true) }
                 }
-                Button("Don't Allow", role: .cancel) { tab.answer(request, allowed: false, remember: !model.isPrivate) }
+                Button("Don't Allow", role: .cancel) { tab.answer(request, allowed: false, remember: false) }
             } message: { Text("\($0.host) wants to \($0.phrase).") }
     }
 
@@ -242,6 +262,9 @@ private struct ErrorScreen: View {
                 if let url = error.insecureURL {
                     Button("Continue (Not Secure)") { tab.loadInsecurely(url) }
                 } else if !error.isCertificateProblem {
+                    if let text = error.searchText, let url = SettingsStore.shared.values.searchURL(for: text) {
+                        Button("Search Instead") { tab.load(url) }
+                    }
                     Button("Try Again") { tab.reload() }
                 }
             }

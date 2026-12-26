@@ -49,6 +49,12 @@ struct MobileSettings: View {
                 }
 
                 Section {
+                    NavigationLink("Websites") { WebsiteSettings() }
+                } footer: {
+                    Text("What you always allow a website to use, such as the camera.")
+                }
+
+                Section {
                     Button("Clear Everything…", role: .destructive) { isErasing = true }
                 } footer: {
                     Text("Removes history, cookies and website data. Bookmarks, workspaces and settings are kept.")
@@ -61,8 +67,47 @@ struct MobileSettings: View {
                 Button("Clear Everything", role: .destructive) { Task { await BrowsingData.eraseAll() } }
             } message: {
                 Text("This signs you out of websites and can't be undone."
-                     + (sync.isOn ? " History is also cleared on your other devices that sync." : ""))
+                     + sync.clearingNote)
             }
         }
+    }
+}
+
+/// The answers saved for websites, which can be changed or forgotten.
+private struct WebsiteSettings: View {
+    @ObservedObject private var store = SettingsStore.shared
+
+    /// Notifications are left out, since pages can't send them here.
+    private var kinds: [PermissionKind] {
+        PermissionKind.allCases.filter { $0 != .notifications && !store.values.sites(with: $0).isEmpty }
+    }
+
+    var body: some View {
+        Form {
+            ForEach(kinds) { kind in
+                let sites = store.values.sites(with: kind)
+                Section(kind.title) {
+                    ForEach(sites, id: \.origin) { site in
+                        Picker(site.origin.key, selection: Binding(
+                            get: { site.decision },
+                            set: { store.values.setDecision($0, for: kind, origin: site.origin) }
+                        )) {
+                            ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
+                        }
+                    }
+                    .onDelete { rows in
+                        for row in rows { store.values.setDecision(nil, for: kind, origin: sites[row].origin) }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if kinds.isEmpty {
+                ContentUnavailableView("No Websites Yet", systemImage: "hand.raised", description: Text("Websites you choose Always Allow for appear here."))
+            }
+        }
+        .navigationTitle("Websites")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { if !kinds.isEmpty { EditButton() } }
     }
 }

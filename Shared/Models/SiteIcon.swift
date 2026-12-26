@@ -22,6 +22,18 @@ enum SiteIcon {
                         type: link.type || "", rel: link.rel.toLowerCase() })))()
     """
 
+    /// Finds out whether the page itself can load an icon, which the block lists may not allow.
+    static let probe = """
+    return await new Promise((resolve) => {
+      const image = new Image();
+      image.referrerPolicy = "no-referrer";
+      image.onload = () => resolve(true);
+      image.onerror = () => resolve(false);
+      setTimeout(() => resolve(false), 8000);
+      image.src = address;
+    });
+    """
+
     static func candidates(from result: Any?) -> [Candidate] {
         (result as? [[String: Any]] ?? []).compactMap { link in
             guard let url = (link["href"] as? String).flatMap(URL.init(string:)) else { return nil }

@@ -94,7 +94,9 @@ final class ReaderMode: NSObject, ObservableObject {
 
     private weak var page: WKWebView?
     /// The article while it loads, so the page stays on screen until there is something to show.
-    private var loading: WKWebView?
+    private(set) var loading: WKWebView?
+    /// Whoever waits to hear whether the article appeared.
+    private var opening: CheckedContinuation<Bool, Never>?
     /// Goes up when the page changes, so an answer about an earlier page is ignored.
     private var generation = 0
 
@@ -119,7 +121,7 @@ final class ReaderMode: NSObject, ObservableObject {
         close()
     }
 
-    /// Shows the page's article. Returns false when there is none.
+    /// Shows the page's article. Returns false when there is none, or it couldn't be shown.
     func open(style: ReaderStyle) async -> Bool {
         guard let page, webView == nil, loading == nil else { return true }
         let current = generation
@@ -138,11 +140,18 @@ final class ReaderMode: NSObject, ObservableObject {
         #endif
         view.loadHTMLString(article.page(style: style, css: Self.resource("Reader", "css")), baseURL: page.url)
         loading = view
-        return true
+        return await withCheckedContinuation { opening = $0 }
+    }
+
+    private func finishOpening(_ isShown: Bool) {
+        opening?.resume(returning: isShown)
+        opening = nil
     }
 
     func close() {
         loading = nil
+        // Closed on purpose, or the page changed, so nothing went wrong.
+        finishOpening(true)
         if webView != nil { webView = nil }
     }
 
@@ -188,6 +197,23 @@ extension ReaderMode: WKNavigationDelegate, WKUIDelegate {
         guard webView === loading else { return }
         loading = nil
         self.webView = webView
+        finishOpening(true)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(webView) }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(webView) }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        failed(webView)
+        // The page itself is still there under an article that is gone.
+        if webView === self.webView { close() }
+    }
+
+    private func failed(_ webView: WKWebView) {
+        guard webView === loading else { return }
+        loading = nil
+        finishOpening(false)
     }
 
     /// "Open Link in New Window" in the article's context menu.

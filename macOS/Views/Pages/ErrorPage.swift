@@ -7,6 +7,7 @@ struct ErrorPage: View {
     let tryAgain: () -> Void
     let goBack: () -> Void
     var continueInsecurely: ((URL) -> Void)? = nil
+    var search: ((String) -> Void)? = nil
 
     var body: some View {
         ZStack {
@@ -45,6 +46,9 @@ struct ErrorPage: View {
                     if let insecure = error.insecureURL, let continueInsecurely {
                         Button("Continue to Site (Not Secure)") { continueInsecurely(insecure) }
                     } else if !error.isCertificateProblem {
+                        if let text = error.searchText, let search {
+                            Button("Search for “\(text.truncated(to: 24))”") { search(text) }
+                        }
                         Button("Try Again", action: tryAgain)
                             .keyboardShortcut(.defaultAction)
                     }

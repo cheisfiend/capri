@@ -102,7 +102,9 @@ struct PageMenu: View {
                         ? Label("Remove Bookmark", systemImage: "star.slash") : Label("Add Bookmark", systemImage: "star")
                 }
                 if let url = tab.url { ShareLink(item: url) }
-                Button { tab.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
+                Button { tab.reloadOrStop() } label: {
+                    tab.isLoading ? Label("Stop", systemImage: "xmark") : Label("Reload", systemImage: "arrow.clockwise")
+                }
             }
         } label: {
             Image(systemName: "ellipsis").barButton()

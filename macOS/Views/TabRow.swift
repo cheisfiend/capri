@@ -37,6 +37,7 @@ struct TabRow: View {
                     .help("This page is waiting for an answer")
             }
 
+            CaptureBadge(tab: tab)
             SoundButton(tab: tab)
 
             if isHovering {
@@ -61,7 +62,56 @@ struct TabRow: View {
         .onTapGesture { state.tabs.select(tab) }
         .onHover { isHovering = $0 }
         .contextMenu { TabMenu(tab: tab, state: state) }
+        .modifier(TabAccessibility(tab: tab, isSelected: isSelected, state: state))
         .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+}
+
+/// Makes a tab one element for VoiceOver, with what its small buttons do as actions, and lets
+/// keyboard navigation reach it: Space or Return selects it, Delete closes it.
+private struct TabAccessibility: ViewModifier {
+    @ObservedObject var tab: BrowserTab
+    let isSelected: Bool
+    let state: BrowserWindowState
+
+    private var status: String {
+        var parts: [String] = []
+        if tab.isPinned { parts.append("pinned") }
+        if state.tabs.split?.contains(tab.id) == true { parts.append("in Split View") }
+        if !tab.dialogs.isEmpty && !isSelected { parts.append("waiting for an answer") }
+        if tab.isUsingCamera { parts.append("using your camera") }
+        if tab.isUsingMicrophone { parts.append("using your microphone") }
+        if tab.isMuted { parts.append("muted") } else if tab.isPlayingAudio { parts.append("playing sound") }
+        if tab.isLoading { parts.append("loading") }
+        return parts.joined(separator: ", ")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .focusable(interactions: .activate)
+            .onKeyPress(keys: [.space, .return]) { _ in
+                state.tabs.select(tab)
+                return .handled
+            }
+            .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+                state.close(tab)
+                return .handled
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tab.displayTitle)
+            .accessibilityValue(status)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { state.tabs.select(tab) }
+            .accessibilityActions {
+                Button("Close Tab") { state.close(tab) }
+                if tab.canMute, tab.isPlayingAudio || tab.isMuted {
+                    Button(tab.isMuted ? "Unmute Tab" : "Mute Tab") { tab.toggleMuted() }
+                }
+                if tab.isUsingCamera || tab.isUsingMicrophone {
+                    Button("Stop Camera and Microphone") { tab.stopCapture() }
+                }
+            }
     }
 }
 
@@ -83,15 +133,35 @@ struct PinnedTab: View {
                     .fill(Color.primary.opacity(isSelected ? 0.14 : (isHovering ? 0.09 : 0.05)))
             }
             .overlay(alignment: .topTrailing) { SoundButton(tab: tab) }
+            .overlay(alignment: .topLeading) { CaptureBadge(tab: tab).padding(2) }
             .contentShape(Rectangle())
             .onTapGesture { state.tabs.select(tab) }
             .onHover { isHovering = $0 }
             .help(tab.displayTitle)
             .contextMenu { TabMenu(tab: tab, state: state) }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(tab.displayTitle), pinned")
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { state.tabs.select(tab) }
+            .modifier(TabAccessibility(tab: tab, isSelected: isSelected, state: state))
+    }
+}
+
+/// Shows that a page is using the camera or microphone. Clicking it stops that.
+struct CaptureBadge: View {
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        if tab.isUsingCamera || tab.isUsingMicrophone {
+            let device = tab.isUsingCamera ? "camera" : "microphone"
+            Button { tab.stopCapture() } label: {
+                Image(systemName: tab.isUsingCamera ? "video.fill" : "mic.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 16)
+                    .background(Capsule().fill(tab.isUsingCamera ? Color.green : Color.orange))
+            }
+            .buttonStyle(.plain)
+            .help("This page is using your \(device). Click to stop.")
+            .accessibilityLabel("Using your \(device)")
+            .accessibilityHint("Stops it")
+        }
     }
 }
 

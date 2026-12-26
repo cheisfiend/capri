@@ -39,6 +39,16 @@
                ReferencedContainer = "container:Capri.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B2CA5E570000000000000006"
+               BuildableName = "CapriAppTests.xctest"
+               BlueprintName = "CapriAppTests"
+               ReferencedContainer = "container:Capri.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

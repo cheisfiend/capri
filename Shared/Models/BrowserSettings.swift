@@ -128,7 +128,7 @@ struct BrowserSettings: Codable, Equatable, Sendable {
 
     // Websites
     var defaultPermissions: [PermissionKind: PermissionDecision] = [:]
-    /// Decisions per site (host), which override the defaults.
+    /// Decisions per site, by `SiteOrigin.key`, which override the defaults.
     var sitePermissions: [String: [PermissionKind: PermissionDecision]] = [:]
     /// When off, no site can show notifications or ask to.
     var allowNotifications = true
@@ -182,9 +182,9 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     }
 
     /// What to do when a site asks: its own setting, else the default.
-    func decision(for kind: PermissionKind, host: String) -> PermissionDecision {
+    func decision(for kind: PermissionKind, origin: SiteOrigin) -> PermissionDecision {
         if kind == .notifications && !allowNotifications { return .deny }
-        return sitePermissions[Self.siteKey(host)]?[kind] ?? defaultDecision(for: kind)
+        return sitePermissions[origin.key]?[kind] ?? defaultDecision(for: kind)
     }
 
     /// The same for a private window, which never uses what was saved for a site: it asks every
@@ -194,11 +194,19 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         return defaultDecision(for: kind) == .deny ? .deny : .ask
     }
 
-    mutating func setDecision(_ decision: PermissionDecision?, for kind: PermissionKind, host: String) {
-        let key = Self.siteKey(host)
-        var site = sitePermissions[key] ?? [:]
+    mutating func setDecision(_ decision: PermissionDecision?, for kind: PermissionKind, origin: SiteOrigin) {
+        var site = sitePermissions[origin.key] ?? [:]
         site[kind] = decision
-        sitePermissions[key] = site.isEmpty ? nil : site
+        sitePermissions[origin.key] = site.isEmpty ? nil : site
+    }
+
+    /// The sites with an answer of their own for a permission, by name.
+    func sites(with kind: PermissionKind) -> [(origin: SiteOrigin, decision: PermissionDecision)] {
+        sitePermissions.compactMap { key, kinds in
+            guard let decision = kinds[kind], let origin = SiteOrigin(key: key) else { return nil }
+            return (origin, decision)
+        }
+        .sorted { $0.origin.key < $1.origin.key }
     }
 
     func blocksContent(on host: String) -> Bool {
@@ -228,7 +236,8 @@ struct BrowserSettings: Codable, Equatable, Sendable {
         siteZoom[Self.siteKey(host)] = zoom == 1 ? nil : zoom
     }
 
-    /// Sites are stored by host without `www.`.
+    /// Zoom levels, icons and blocking are kept by host without `www.`. Permissions are not: they
+    /// belong to a `SiteOrigin`.
     static func siteKey(_ host: String) -> String {
         let lower = host.lowercased()
         return lower.hasPrefix("www.") ? String(lower.dropFirst(4)) : lower
@@ -237,8 +246,13 @@ struct BrowserSettings: Codable, Equatable, Sendable {
     /// Where new windows and tabs start, or nil for the start page.
     var newPageURL: URL? {
         guard newPage == .homepage else { return nil }
-        return AddressResolver.url(for: homepage)
+        return url(for: homepage)
     }
+
+    /// The page for whatever the user typed: an address, or a search with their search engine.
+    func url(for input: String) -> URL? { AddressResolver.url(for: input, searchTemplate: searchEngine.template) }
+
+    func searchURL(for query: String) -> URL? { AddressResolver.searchURL(for: query, template: searchEngine.template) }
 }
 
 /// The saved settings, shared by every window.
@@ -250,7 +264,6 @@ final class SettingsStore: ObservableObject {
     @Published var values: BrowserSettings {
         didSet {
             guard values != oldValue else { return }
-            AddressResolver.searchTemplate = values.searchEngine.template
             file.save(values, after: .milliseconds(200))
         }
     }
@@ -261,9 +274,7 @@ final class SettingsStore: ObservableObject {
 
     init(folder: URL? = nil) {
         file = JSONFileStore(name: "Settings", folder: folder)
-        let loaded = file.load() ?? BrowserSettings()
-        values = loaded
-        AddressResolver.searchTemplate = loaded.searchEngine.template
+        values = file.load() ?? BrowserSettings()
     }
 
     /// Writes a change that is still waiting to be saved.

@@ -38,7 +38,7 @@ final class PageWebView: WKWebView {
                 },
             ])
         }
-        if !clicked.selection.isEmpty, let url = AddressResolver.searchURL(for: clicked.selection) {
+        if !clicked.selection.isEmpty, let url = SettingsStore.shared.values.searchURL(for: clicked.selection) {
             let engine = SettingsStore.shared.values.searchEngine.title
             menu.replace("SearchWeb", with: [
                 MenuAction("Search with \(engine)") { store.newTab(url: url) },

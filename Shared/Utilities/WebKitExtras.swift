@@ -16,7 +16,7 @@ extension WKWebView {
     }
 
     /// Calls `onChange` now and whenever the page starts or stops playing sound.
-    func observeAudio(_ onChange: @escaping @MainActor (Bool) -> Void) -> AnyObject? {
+    func observeAudio(_ onChange: @escaping @MainActor @Sendable (Bool) -> Void) -> AnyObject? {
         guard supportsMuting else { return nil }
         return AudioObserver(webView: self, key: Self.playingAudioKey, onChange: onChange)
     }
@@ -76,9 +76,9 @@ extension BrowserTab {
 private final class AudioObserver: NSObject {
     private weak var webView: WKWebView?
     private let key: String
-    private let onChange: @MainActor (Bool) -> Void
+    private let onChange: @MainActor @Sendable (Bool) -> Void
 
-    init(webView: WKWebView, key: String, onChange: @escaping @MainActor (Bool) -> Void) {
+    init(webView: WKWebView, key: String, onChange: @escaping @MainActor @Sendable (Bool) -> Void) {
         self.webView = webView
         self.key = key
         self.onChange = onChange
@@ -96,8 +96,7 @@ private final class AudioObserver: NSObject {
 
     override func observeValue(forKeyPath keyPath: String?, of object: Any?,
                                change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
-        MainActor.assumeIsolated {
-            onChange(webView?.value(forKey: key) as? Bool ?? false)
-        }
+        let isPlaying = change?[.newKey] as? Bool ?? false, onChange = onChange
+        MainActor.assumeIsolated { onChange(isPlaying) }
     }
 }

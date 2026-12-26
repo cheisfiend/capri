@@ -64,9 +64,20 @@ final class WorkspaceStore: ObservableObject {
     }
 
     /// Deletes a workspace. The window that has it open goes back to its own tabs.
-    func remove(_ id: Workspace.ID) {
+    /// What this returns brings it back with `restore`.
+    @discardableResult
+    func remove(_ id: Workspace.ID) -> (workspace: Workspace, index: Int)? {
+        // The window writes down the tabs as they are now while it lets go.
         holders.removeValue(forKey: id)?.tabs?.discard(workspace: id)
-        workspaces.removeAll { $0.id == id }
+        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return nil }
+        let workspace = workspaces.remove(at: index)
+        file.save(workspaces)
+        return (workspace, index)
+    }
+
+    func restore(_ workspace: Workspace, at index: Int) {
+        guard self[workspace.id] == nil else { return }
+        workspaces.insert(workspace, at: min(index, workspaces.count))
         file.save(workspaces)
     }
 

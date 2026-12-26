@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Hands the hosting `NSWindow` to SwiftUI code once it exists.
@@ -27,6 +28,31 @@ struct WindowAccessor: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.onWindow?(window) }
         }
     }
+}
+
+/// Has a say in whether a window closes, and leaves everything else to the delegate it had.
+@MainActor
+final class WindowCloseGuard: NSObject, NSWindowDelegate {
+    /// Only used on the main thread, where AppKit asks its delegates everything.
+    nonisolated(unsafe) private weak var original: NSWindowDelegate?
+    private let mayClose: () -> Bool
+
+    init(_ window: NSWindow, mayClose: @escaping () -> Bool) {
+        original = window.delegate
+        self.mayClose = mayClose
+        super.init()
+        window.delegate = self
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        mayClose() && original?.windowShouldClose?(sender) ?? true
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? { original }
 }
 
 /// An empty area that drags the window, and zooms it on double-click, like a title bar.
@@ -82,7 +108,7 @@ final class NativeTrafficLights {
         return toolbar
     }()
     private var pendingHide: DispatchWorkItem?
-    private var observers: [NSObjectProtocol] = []
+    private var observers: Set<AnyCancellable> = []
     private var isVisible = false
 
     /// Where the buttons end up with the toolbar attached, measured from the window's
@@ -99,23 +125,21 @@ final class NativeTrafficLights {
         // In full screen macOS shows the buttons in its own top bar, and the toolbar
         // would only cover the top of the panel. Take it away there; put it back after.
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+        center.publisher(for: NSWindow.willEnterFullScreenNotification, object: window).sink { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.window?.toolbar = nil
                 self.showButtonsInFullScreen()
             }
-        })
-        observers.append(center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+        }
+        .store(in: &observers)
+        center.publisher(for: NSWindow.didExitFullScreenNotification, object: window).sink { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.setVisible(self.isVisible, animated: false)
             }
-        })
-    }
-
-    deinit {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        }
+        .store(in: &observers)
     }
 
     private var buttons: [NSButton] {

@@ -6,6 +6,7 @@ struct CapriApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        TestHost.prepare()
         // Capri has its own tabs in the side panel, so turn off AppKit's window tabs.
         NSWindow.allowsAutomaticWindowTabbing = false
         // Capri reopens its own windows (see SessionStore). Without this macOS would also bring
@@ -13,10 +14,7 @@ struct CapriApp: App {
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
 
         BrowserTab.makeWebView = { PageWebView(frame: .zero, configuration: $0) }
-        PageWebView.openPrivately = { url in
-            BrowserWindowState.nextPrivateURL = url
-            EnvironmentValues().openWindow(id: Self.privateWindowID)
-        }
+        PageWebView.openPrivately = { WindowOpener.shared.openPrivateWindow(for: $0) }
     }
 
     static let windowID = "main"

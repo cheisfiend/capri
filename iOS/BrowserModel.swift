@@ -15,12 +15,15 @@ final class BrowserModel: ObservableObject {
     struct ExternalLink: Identifiable {
         let id = UUID()
         let url: URL
-        let host: String
+        /// The site that asked, or nil when the page has none.
+        let host: String?
     }
 
     private let normalTabs: TabStore
     /// Made when the user goes private, and gone with everything in it when the last tab closes.
     @Published private var privateTabs: TabStore?
+    /// Off while a link from another app shows in the normal tabs. The private ones stay open.
+    @Published private var showsPrivate = false
 
     @Published var sheet: Sheet?
     /// The side panel, where the screen is wide enough for one.
@@ -47,12 +50,12 @@ final class BrowserModel: ObservableObject {
         }
     }
 
-    var isPrivate: Bool { privateTabs != nil }
-    var tabs: TabStore { privateTabs ?? normalTabs }
+    var isPrivate: Bool { showsPrivate && privateTabs != nil }
+    var tabs: TabStore { isPrivate ? privateTabs ?? normalTabs : normalTabs }
     var selectedTab: BrowserTab? { tabs.selectedTab }
 
     private func connect(_ tabs: TabStore) {
-        tabs.onOpenExternalURL = { [weak self] in self?.openExternally($0, from: $1, isUserAction: $2) }
+        tabs.onOpenExternalURL = { [weak self] in self?.openExternally($0, from: $1) }
         tabs.onCloseLastTab = { [weak self, weak tabs] in
             if let tab = tabs?.selectedTab { self?.close(tab) }
         }
@@ -66,9 +69,10 @@ final class BrowserModel: ObservableObject {
     }
 
     func close(_ tab: BrowserTab) {
-        let tabs = self.tabs
+        // A page can close itself while the other tabs are on screen.
+        let tabs = privateTabs.flatMap { $0.allTabs.contains { $0 === tab } ? $0 : nil } ?? normalTabs
         if tabs.close(tab) { return }
-        if isPrivate { return leavePrivate() }
+        if tabs === privateTabs { return leavePrivate() }
         // There is always a tab to come back to.
         tabs.newTab()
         tabs.close(tab)
@@ -84,6 +88,7 @@ final class BrowserModel: ObservableObject {
     }
 
     func enterPrivate() {
+        showsPrivate = true
         guard privateTabs == nil else { return }
         let tabs = TabStore(isPrivate: true)
         connect(tabs)
@@ -96,7 +101,18 @@ final class BrowserModel: ObservableObject {
         let tabs = privateTabs
         privateObserver = nil
         privateTabs = nil
+        showsPrivate = false
         tabs?.closeAll()
+    }
+
+    /// Opens a link from another app. That app isn't private, so the link never joins private tabs.
+    func openFromOtherApp(_ url: URL) {
+        guard ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+        if isPrivate {
+            showsPrivate = false
+            show(notice: "Your Private Tabs Are Still Open")
+        }
+        open(url)
     }
 
     /// Opens a page in the current tab if it is empty, else in a new one.
@@ -159,13 +175,14 @@ final class BrowserModel: ObservableObject {
 
     /// Email and phone links the user tapped open right away. Anything else is asked first, since
     /// a page could otherwise start other apps on its own.
-    private func openExternally(_ url: URL, from host: String?, isUserAction: Bool) {
+    private func openExternally(_ url: URL, from source: ExternalLinkSource) {
         let trusted: Set<String> = ["mailto", "tel", "sms", "facetime", "facetime-audio"]
-        guard let host, !(isUserAction && trusted.contains(url.scheme?.lowercased() ?? "")) else {
+        switch source {
+        case .page(let host, let isClick) where !(isClick && trusted.contains(url.scheme?.lowercased() ?? "")):
+            if externalLink == nil { externalLink = ExternalLink(url: url, host: host.map(BrowserSettings.siteKey)) }
+        case .user, .page:
             UIApplication.shared.open(url)
-            return
         }
-        if externalLink == nil { externalLink = ExternalLink(url: url, host: BrowserSettings.siteKey(host)) }
     }
 
     // MARK: - Notices

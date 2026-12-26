@@ -22,6 +22,13 @@ struct BookmarkNode: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// Something that was deleted, with the place it had.
+struct RemovedBookmark: Sendable {
+    let node: BookmarkNode
+    let folderID: BookmarkNode.ID
+    let index: Int
+}
+
 /// How a folder's contents can be sorted.
 enum BookmarkSortOrder: String, CaseIterable, Identifiable, Sendable {
     case name, dateAdded, address
@@ -46,14 +53,16 @@ final class BookmarkStore: ObservableObject {
     static let shared = BookmarkStore()
 
     /// The top-level folder. Its children are what the Bookmarks menu lists.
-    @Published private(set) var root: BookmarkNode
+    @Published private(set) var root: BookmarkNode { didSet { byAddress = nil } }
+    /// The first bookmark for each address, made when it is first needed after a change.
+    private var byAddress: [String: BookmarkNode]?
 
     private let file: JSONFileStore<BookmarkNode>
     /// Whether the saved file was there and could be read.
     var wasLoaded: Bool { file.wasLoaded }
 
     init(folder: URL? = nil) {
-        file = JSONFileStore(name: "Bookmarks", folder: folder)
+        file = JSONFileStore(name: "Bookmarks", folder: folder, keepsBackup: true)
         root = file.load() ?? .folder("Bookmarks")
     }
 
@@ -71,7 +80,10 @@ final class BookmarkStore: ObservableObject {
     /// The first bookmark for an address, if any.
     func bookmark(for url: URL?) -> BookmarkNode? {
         guard let url else { return nil }
-        return allBookmarks.first { Self.sameAddress($0.url, url) }
+        let index = byAddress ?? Dictionary(allBookmarks.compactMap { node in node.url.map { (Self.normalized($0), node) } },
+                                            uniquingKeysWith: { first, _ in first })
+        byAddress = index
+        return index[Self.normalized(url)]
     }
 
     func isBookmarked(_ url: URL?) -> Bool { bookmark(for: url) != nil }
@@ -154,11 +166,52 @@ final class BookmarkStore: ObservableObject {
         update(id) { $0.tags = Self.clean(tags) }
     }
 
-    func delete(_ ids: Set<BookmarkNode.ID>) {
-        let ids = ids.subtracting([root.id])
-        guard !ids.isEmpty else { return }
+    /// Deletes items and all they hold. What this returns brings them back with `restore`.
+    @discardableResult
+    func delete(_ ids: Set<BookmarkNode.ID>) -> [RemovedBookmark] {
+        var removed: [RemovedBookmark] = []
+        func collect(_ folder: BookmarkNode) {
+            for (index, child) in (folder.children ?? []).enumerated() {
+                if ids.contains(child.id) {
+                    removed.append(RemovedBookmark(node: child, folderID: folder.id, index: index))
+                } else {
+                    collect(child)
+                }
+            }
+        }
+        collect(root)
+        guard !removed.isEmpty else { return [] }
         Self.remove(ids, from: &root)
         persist()
+        return removed
+    }
+
+    /// Puts deleted items back in their places, or at the top level when their folder is gone.
+    /// Nothing else changes, so whatever arrived from other devices since then stays.
+    func restore(_ removed: [RemovedBookmark]) {
+        for item in removed where node(item.node.id) == nil {
+            let hasFolder = node(item.folderID)?.isFolder == true
+            insert(item.node, into: hasFolder ? item.folderID : root.id, at: hasFolder ? item.index : nil)
+        }
+    }
+
+    /// Deletes items so that ⌘Z brings them back, and ⇧⌘Z deletes them again.
+    func delete(_ ids: Set<BookmarkNode.ID>, undoManager: UndoManager?) {
+        allowUndo(of: delete(ids), with: undoManager)
+    }
+
+    func allowUndo(of removed: [RemovedBookmark], with undoManager: UndoManager?) {
+        guard let undoManager, !removed.isEmpty else { return }
+        undoManager.registerUndo(withTarget: self) { [weak undoManager] store in
+            MainActor.assumeIsolated {
+                store.restore(removed)
+                guard let undoManager else { return }
+                undoManager.registerUndo(withTarget: store) { [weak undoManager] store in
+                    MainActor.assumeIsolated { store.delete(Set(removed.map(\.node.id)), undoManager: undoManager) }
+                }
+            }
+        }
+        undoManager.setActionName(removed.count == 1 ? "Delete" : "Delete \(removed.count) Items")
     }
 
     /// Moves an item into a folder, at the given position or at the end.
@@ -256,22 +309,18 @@ final class BookmarkStore: ObservableObject {
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 
-    /// Treats `https://apple.com`, `https://www.apple.com/` and `http://apple.com` as the same
-    /// page, since sites often redirect between them.
-    private static func sameAddress(_ a: URL?, _ b: URL) -> Bool {
-        guard let a else { return false }
-        func normalized(_ url: URL) -> String {
-            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-                return url.absoluteString
-            }
-            if components.scheme == "http" { components.scheme = "https" }
-            if let host = components.host?.lowercased() {
-                components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            }
-            if components.path.hasSuffix("/") { components.path.removeLast() }
-            components.fragment = nil
-            return components.string ?? url.absoluteString
+    /// The same for `https://apple.com`, `https://www.apple.com/` and `http://apple.com`, since
+    /// sites often redirect between them.
+    private static func normalized(_ url: URL) -> String {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url.absoluteString
         }
-        return normalized(a) == normalized(b)
+        if components.scheme == "http" { components.scheme = "https" }
+        if let host = components.host?.lowercased() {
+            components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        }
+        if components.path.hasSuffix("/") { components.path.removeLast() }
+        components.fragment = nil
+        return components.string ?? url.absoluteString
     }
 }

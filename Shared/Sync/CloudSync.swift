@@ -38,6 +38,11 @@ final class CloudSync: ObservableObject {
     var isAvailable: Bool { container != nil }
     var isOn: Bool { transport != nil }
 
+    /// For questions about clearing history, which reaches further than this device while sync is on.
+    var clearingNote: String {
+        isOn ? " With iCloud sync on, history is also cleared on your other devices." : ""
+    }
+
     /// Follows the setting. Does nothing at all in a build without iCloud.
     func start() {
         guard isAvailable, observer == nil else { return }

@@ -10,6 +10,7 @@ struct CapriMobileApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        TestHost.prepare()
         BrowserTab.makeWebView = { configuration in
             let webView = WKWebView(frame: .zero, configuration: configuration)
             webView.isFindInteractionEnabled = true
@@ -21,7 +22,7 @@ struct CapriMobileApp: App {
         WindowGroup {
             BrowserScreen(model: model)
                 .preferredColorScheme(settings.values.appearance.colorScheme)
-                .onOpenURL { model.open($0) }
+                .onOpenURL { model.openFromOtherApp($0) }
         }
         .onChange(of: phase) { _, phase in
             switch phase {
@@ -76,6 +77,8 @@ private struct MobileCommands: Commands {
         }
         CommandMenu("Page") {
             Button("Reload") { model.selectedTab?.reload() }.keyboardShortcut("r")
+            Button("Reload Without Cache") { model.selectedTab?.reloadWithoutCache() }.keyboardShortcut("r", modifiers: [.command, .option])
+            Button("Stop Loading") { model.selectedTab?.stop() }.keyboardShortcut(".")
             Button("Reader Mode") { model.toggleReader() }.keyboardShortcut("r", modifiers: [.command, .shift])
             Button("Find in Page…") { model.findInPage() }.keyboardShortcut("f")
             Button("Back") { model.selectedTab?.goBack() }.keyboardShortcut("[")

@@ -90,6 +90,32 @@ final class DownloadTests: CapriTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
+    func testAReplacedFileStaysUntilTheNewOneIsComplete() async throws {
+        let server = try await TestServer(pages: [
+            "/page": .init(body: "<title>Page</title>"),
+            "/cut.bin": .init(body: "half", headers: ["Content-Type": "application/octet-stream"], isCutShort: true),
+            "/new.bin": .init(body: "new", headers: ["Content-Type": "application/octet-stream"]),
+        ])
+        let manager = DownloadManager(folder: folder)
+        let tab = makeTab(manager)
+        tab.load(server.url("/page"))
+        await wait("the page") { tab.title == "Page" && !tab.isLoading }
+        let file = try XCTUnwrap(folder).appendingPathComponent("mine.bin")
+        try Data("precious".utf8).write(to: file)
+
+        tab.download(server.url("/cut.bin")) { _ in file }
+        await wait("the download to fail") { manager.items.count == 1 && manager.runningCount == 0 }
+        guard case .failed = manager.items[0].state else { return XCTFail("\(manager.items[0].state)") }
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "precious")
+
+        tab.download(server.url("/new.bin")) { _ in file }
+        await wait("the download") { manager.items.count == 2 && manager.runningCount == 0 }
+        XCTAssertEqual(manager.items[0].state, .finished)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "new")
+        XCTAssertNotNil(try file.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["mine.bin"])
+    }
+
     func testDownloadSurvivesClosingItsTab() async throws {
         let server = try await TestServer(pages: [
             "/slow.bin": .init(body: "late", headers: ["Content-Type": "application/octet-stream"], delay: 0.1),

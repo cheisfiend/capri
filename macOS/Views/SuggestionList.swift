@@ -18,7 +18,13 @@ struct SuggestionList: View {
 
             ForEach(Array(suggester.suggestions.enumerated()), id: \.element.id) { index, suggestion in
                 row(index: index + 1, title: suggestion.title, detail: detail(for: suggestion)) {
-                    FaviconView(url: suggestion.url)
+                    if suggestion.source == .search {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        FaviconView(url: suggestion.url)
+                    }
                 } action: { open(suggestion) }
             }
             Spacer(minLength: 0)
@@ -40,6 +46,7 @@ struct SuggestionList: View {
         case .tab: "Switch to tab · \(address)"
         case .bookmark: "★ \(address)"
         case .history: address
+        case .search: "Search with \(settings.values.searchEngine.title)"
         }
     }
 

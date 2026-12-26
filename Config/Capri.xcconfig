@@ -1,0 +1,8 @@
+// Settings every target shares. The version lives here and nowhere else.
+
+MARKETING_VERSION = 0.7.1
+CURRENT_PROJECT_VERSION = 8
+
+SWIFT_VERSION = 5.0
+// Finds what Swift 6 would refuse, so nothing new of the kind gets in.
+SWIFT_STRICT_CONCURRENCY = complete

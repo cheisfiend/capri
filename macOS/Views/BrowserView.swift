@@ -9,6 +9,7 @@ struct BrowserView: View {
     init(isPrivate: Bool = false) {
         _state = StateObject(wrappedValue: BrowserWindowState(isPrivate: isPrivate))
     }
+    @ObservedObject private var storage = StorageProblems.shared
     @FocusState private var addressFocused: Bool
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,16 +45,31 @@ struct BrowserView: View {
         }
         .overlay(alignment: .top) {
             if let notice = state.notice {
-                Label(notice, systemImage: "checkmark")
+                HStack(spacing: 12) {
+                    Label(notice, systemImage: "checkmark")
+                    if state.undoNotice != nil {
+                        Button("Undo") { state.undoFromNotice() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.tint)
+                    }
+                }
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 14)
                     .frame(height: 32)
                     .panelGlass(cornerRadius: 16, isFloating: true)
                     .padding(.top, 14)
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(state.undoNotice != nil)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .bottom) {
+            if let problem = storage.current {
+                StorageNotice(problem: problem) { storage.dismiss() }
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: storage.current)
         .animation(.easeOut(duration: 0.14), value: state.overlay)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: state.notice)
         .background(VisualEffectBackground())
@@ -85,7 +101,9 @@ struct BrowserView: View {
             state.trafficLights?.setVisible(visible, slides: !reduceMotion)
         }
         .sheet(item: $state.bookmarkDraft) { draft in
-            BookmarkEditorSheet(draft: draft)
+            BookmarkEditorSheet(draft: draft) { removed in
+                state.show(notice: "Bookmark Removed") { BookmarkStore.shared.restore(removed) }
+            }
         }
         .sheet(item: $state.workspaceDraft) { draft in
             WorkspaceEditor(draft: draft) { state.save($0) }
@@ -146,6 +164,33 @@ struct BrowserView: View {
     }
 }
 
+/// Says that one of Capri's own files was damaged or couldn't be saved. Stays until dismissed.
+private struct StorageNotice: View {
+    let problem: StorageProblems.Problem
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .foregroundStyle(.secondary)
+            Text(problem.message)
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let file = problem.file {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            }
+            Button("OK", action: dismiss)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: 520)
+        .panelGlass(cornerRadius: 16, isFloating: true)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// The page on screen, or two side by side in a split view.
 private struct PagePanes: View {
     @ObservedObject var state: BrowserWindowState
@@ -201,8 +246,14 @@ private struct PagePanes: View {
             .frame(width: Self.dividerWidth)
             .contentShape(Rectangle().inset(by: -2))
             .onHover { inside in
+                guard inside != isHoveringDivider else { return }
                 isHoveringDivider = inside
                 if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .onDisappear {
+                // Closed with a shortcut while the pointer was on it.
+                if isHoveringDivider { NSCursor.pop() }
+                isHoveringDivider = false
             }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("panes"))
@@ -265,17 +316,28 @@ private struct PageView: View {
 
             if let error = tab.loadError, tab.internalPage == nil {
                 ErrorPage(error: error, tryAgain: { tab.reload() }, goBack: { tab.dismissError() },
-                          continueInsecurely: { tab.loadInsecurely($0) })
+                          continueInsecurely: { tab.loadInsecurely($0) },
+                          search: { SettingsStore.shared.values.searchURL(for: $0).map(tab.load) })
                     .safeAreaPadding(.leading, panelInset)
                     .transition(.opacity)
             }
 
             if let dialog = tab.dialogs.first, tab.internalPage == nil {
-                PageDialogView(dialog: dialog) { accepted, text, stopMore in
+                PageDialogView(dialog: dialog, isSelected: isSelected, takeFocus: { state.takeFocus(from: tab) }) { accepted, text, stopMore in
                     tab.answer(dialog, accepted: accepted, text: text, stopMore: stopMore)
                     if tab.dialogs.isEmpty { state.focusWebView() }
                 }
                 .id(dialog.id)
+                .transition(.opacity)
+            }
+
+            if let request = tab.signInRequests.first, tab.internalPage == nil {
+                SignInView(request: request, isSelected: isSelected, takeFocus: { state.takeFocus(from: tab) }) { user, password in
+                    tab.signIn(request, user: user, password: password)
+                } onCancel: {
+                    tab.declineSignIn(request)
+                }
+                .id(request.id)
                 .transition(.opacity)
             }
 
@@ -316,6 +378,7 @@ private struct PageView: View {
         .animation(.easeOut(duration: 0.15), value: find.isActive)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
         .animation(.easeOut(duration: 0.12), value: tab.dialogs.first?.id)
+        .animation(.easeOut(duration: 0.12), value: tab.signInRequests.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .animation(.easeOut(duration: 0.15), value: tab.internalPage)
         .animation(.easeOut(duration: 0.18), value: reader.isActive)

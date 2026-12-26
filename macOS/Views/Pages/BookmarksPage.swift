@@ -14,6 +14,7 @@ struct BookmarksPage: View {
     let openInNewTab: (URL) -> Void
 
     @ObservedObject private var store = BookmarkStore.shared
+    @Environment(\.undoManager) private var undoManager
     @State private var scope: BookmarkScope?
     @State private var query = ""
     @State private var selection = Set<BookmarkNode.ID>()
@@ -73,8 +74,10 @@ struct BookmarksPage: View {
             .frame(maxWidth: 1100)
         }
         .sheet(item: $editing) { draft in
-            BookmarkEditorSheet(draft: draft)
+            BookmarkEditorSheet(draft: draft) { store.allowUndo(of: $0, with: undoManager) }
         }
+        // ⌘Z on another page shouldn't change bookmarks out of sight.
+        .onDisappear { undoManager?.removeAllActions(withTarget: store) }
         .confirmationDialog(
             deleteTitle,
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -82,12 +85,12 @@ struct BookmarksPage: View {
         ) {
             Button("Delete", role: .destructive) {
                 if let ids = pendingDelete {
-                    store.delete(ids)
+                    store.delete(ids, undoManager: undoManager)
                     selection.subtract(ids)
                 }
             }
         } message: {
-            Text("This can't be undone.")
+            Text("While this page is open, you can bring it back with ⌘Z.")
         }
         .alert(
             renameIsNew ? "New Folder" : "Rename",

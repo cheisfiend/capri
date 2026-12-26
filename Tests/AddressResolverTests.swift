@@ -2,11 +2,8 @@ import XCTest
 
 final class AddressResolverTests: XCTestCase {
 
-    override func setUp() {
-        AddressResolver.searchTemplate = "https://search.example/?q=%@"
-    }
-
-    private func resolve(_ input: String) -> String? { AddressResolver.url(for: input)?.absoluteString }
+    private func url(_ input: String) -> URL? { AddressResolver.url(for: input, searchTemplate: "https://search.example/?q=%@") }
+    private func resolve(_ input: String) -> String? { url(input)?.absoluteString }
 
     func testAddresses() {
         let expected = [
@@ -20,6 +17,8 @@ final class AddressResolverTests: XCTestCase {
             "[::1]:3000": "http://[::1]:3000",
             "[2606:4700::1111]": "https://[2606:4700::1111]",
             "xn--e1afmkfd.xn--p1ai": "https://xn--e1afmkfd.xn--p1ai",
+            "capri.travel": "https://capri.travel",
+            "nas.lan:8080/files": "https://nas.lan:8080/files",
             "about:blank": "about:blank",
             "data:text/html,hi": "data:text/html,hi",
             "mailto:a@example.com": "mailto:a@example.com",
@@ -31,11 +30,22 @@ final class AddressResolverTests: XCTestCase {
         for input in [
             "swift", "what is apple.com", "3.14", "999.1.1.1", "1.2.3", "a..b", "me@example.com",
             "about: the author", "about:", "data: a definition", "file: not found", "http:", "https://",
+            "config.yaml", "notes.txt", "Package.swift", "index.html", "photo.jpeg", "e.g", "xn--nope.xn--nope",
             "error:404", "foo.com:abc", "[nope]", "javascript:alert(1)",
         ] {
-            XCTAssertEqual(AddressResolver.url(for: input)?.host, "search.example", input)
+            XCTAssertEqual(url(input)?.host, "search.example", input)
         }
-        XCTAssertNil(AddressResolver.url(for: "  \n"))
+        XCTAssertNil(url("  \n"))
+    }
+
+    func testNamesThatCouldBeFiles() {
+        for name in ["README.md", "setup.py", " run.sh "] {
+            XCTAssertNotNil(AddressResolver.address(for: name), name)
+            XCTAssertTrue(AddressResolver.couldBeFileName(name), name)
+        }
+        for name in ["apple.com", "notes.txt", "https://setup.py", "setup.py/docs", "setup.py:80", ""] {
+            XCTAssertFalse(AddressResolver.couldBeFileName(name), name)
+        }
     }
 
     func testSearchTextIsEncoded() {

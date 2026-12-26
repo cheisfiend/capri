@@ -39,6 +39,13 @@ jobs:
             exit 1
           fi
 
+      # Before the signing keys are there, so no test can get at them.
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild -project Capri.xcodeproj -scheme Capri -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" test
+
       - name: Set up signing
         env:
           CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
