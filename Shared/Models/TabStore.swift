@@ -52,11 +52,21 @@ final class TabStore: ObservableObject {
         tabs.first { $0.id == selectedTabID }
     }
 
+    /// Whether a tab is selected, or shares the window with the selected one.
+    func isOnScreen(_ tab: BrowserTab) -> Bool {
+        tab.id == selectedTabID || (split?.contains(tab.id) == true && tabs.contains { $0 === tab })
+    }
+
     var selectedIndex: Int? {
         tabs.firstIndex { $0.id == selectedTabID }
     }
 
     private var settingsObserver: AnyCancellable?
+
+    /// The tabs of every window that is open, private ones included.
+    static var openStores: [TabStore] { all.allObjects.filter { !$0.isClosed } }
+    private static let all = NSHashTable<TabStore>.weakObjects()
+    private var isClosed = false
 
     init(initialURL: URL? = nil, isPrivate: Bool = false, restoring saved: SavedWindow? = nil) {
         self.isPrivate = isPrivate
@@ -65,6 +75,7 @@ final class TabStore: ObservableObject {
         configuration = TabStore.makeConfiguration(isPrivate: isPrivate)
         applyShared(SettingsStore.shared.values)
         updateRuleLists(for: SettingsStore.shared.values)
+        Self.all.add(self)
         messageRouter.store = self
         clickedElementRouter.store = self
         if let saved, !saved.tabs.isEmpty {
@@ -162,7 +173,7 @@ final class TabStore: ObservableObject {
     }
 
     /// Opens links meant for other apps; the platform's interface decides how.
-    var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
+    var onOpenExternalURL: (@MainActor (_ url: URL, _ source: ExternalLinkSource) -> Void)?
 
     #if os(macOS)
     /// Shows the file picker for a page's file input.
@@ -244,6 +255,7 @@ final class TabStore: ObservableObject {
 
     /// Ends every tab when the window closes, keeping them in the recently closed list.
     func closeAll() {
+        isClosed = true
         saveWorkspaces()
         // Workspaces are kept, so only the window's own tabs need to be reopened.
         (workspaceID == nil ? tabs : parked[nil]?.tabs ?? []).reversed().forEach(remember)
@@ -532,7 +544,7 @@ final class TabStore: ObservableObject {
             choose(parameters, answer)
         }
         #endif
-        tab.onOpenExternalURL = { [weak self] in self?.onOpenExternalURL?($0, $1, $2) }
+        tab.onOpenExternalURL = { [weak self] in self?.onOpenExternalURL?($0, $1) }
         tab.onRequestClose = { [weak self, weak tab] in
             guard let self, let tab else { return }
             if !self.close(tab) { self.onCloseLastTab?() }

@@ -18,7 +18,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let reader: ReaderMode
 
     @Published private(set) var title: String = "" { didSet { if title != oldValue { onSessionChange?() } } }
-    @Published private(set) var url: URL? { didSet { if url != oldValue { onSessionChange?() } } }
+    /// The address to show and to act on: the page on screen, or the one the user just asked for.
+    /// A page that starts a load by itself doesn't change it until the new page has connected, so
+    /// it can't put another site's name over its own content.
+    @Published private(set) var url: URL? {
+        didSet {
+            guard url != oldValue else { return }
+            if url?.host != oldValue?.host { forgetIcon() }
+            onSessionChange?()
+        }
+    }
     /// The page's icon, for the tab list.
     @Published private(set) var iconData: Data?
     @Published private(set) var canGoBack = false
@@ -53,11 +62,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var hasShownDialog = false
     private var stopsDialogs = false
 
+    /// Servers asking for a name and password; the first is on screen.
+    @Published private(set) var signInRequests: [SignInRequest] = []
+
     /// Why the last page failed to load, shown in place of the page until the next load.
     @Published private(set) var loadError: LoadError?
-    /// The address of the page actually on screen. Unlike `url`, it doesn't change until a
+    /// The address of the page actually on screen. Unlike `url`, it never changes until a
     /// new page has connected, so the lock never shows for a page that hasn't been verified.
     @Published private(set) var committedURL: URL?
+
+    /// Whether the user, and not the page, asked for the load that hasn't connected yet.
+    private var isUserLoadPending = false
+    private var userNavigation: WKNavigation?
+    /// Whether Capri asked WebKit for a load that hasn't started yet.
+    private var isLoadRequested = false
+    /// The address the user asked for, to tell it from where a page or a redirect leads.
+    private var requestedURL: URL?
+    /// The load that hasn't connected yet, whoever started it.
+    private var provisionalNavigation: WKNavigation?
+    /// When the page's process last ended unexpectedly.
+    private var lastProcessEnd: Date?
 
     /// An http page HTTPS-Only is trying over https, so a failure can offer the http page.
     private var pendingUpgrade: URL?
@@ -81,9 +105,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Must return the new tab's web view, built from the given configuration.
     var onRequestNewTab: (@MainActor (WKWebViewConfiguration, WKNavigationAction) -> WKWebView?)?
 
-    /// Asked to open a link for another app, such as an email address. `host` is the site that
-    /// asked, or nil when the user typed the address.
-    var onOpenExternalURL: (@MainActor (_ url: URL, _ host: String?, _ isUserAction: Bool) -> Void)?
+    /// Asked to open a link for another app, such as an email address.
+    var onOpenExternalURL: (@MainActor (_ url: URL, _ source: ExternalLinkSource) -> Void)?
 
     /// The window's tabs, which this one belongs to.
     weak var store: TabStore?
@@ -108,7 +131,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var ruleLists: [WKContentRuleList] = [] {
         didSet { applyRuleLists(for: committedURL, SettingsStore.shared.values) }
     }
-    private var attachedLists: [WKContentRuleList] = []
+    private(set) var attachedLists: [WKContentRuleList] = []
     /// What was blocked on the page.
     let blocked = BlockedRequests()
 
@@ -135,6 +158,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let url { return AddressResolver.displayString(for: url) }
         return "New Tab"
     }
+
+    /// Whether the user can see the page, in the window's one pane or two.
+    private var isOnScreen: Bool { store?.isOnScreen(self) ?? true }
 
     /// Makes each tab's web view. The macOS app sets its own, which has Capri's context menu.
     static var makeWebView: (WKWebViewConfiguration) -> WKWebView = { WKWebView(frame: .zero, configuration: $0) }
@@ -165,7 +191,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         audioObserver = webView.observeAudio { [weak self] in self?.isPlayingAudio = $0 }
 
         reader.onOpen = { [weak self] url, inNewTab in
-            if inNewTab { self?.store?.newTab(url: url, select: false) } else { self?.load(url) }
+            guard let self else { return }
+            if let scheme = url.scheme, !WKWebView.handlesURLScheme(scheme) {
+                // The page wrote the link, so it is confirmed like any other in a page.
+                self.onOpenExternalURL?(url, .page(host: self.committedURL?.host, isClick: true))
+            } else if inNewTab {
+                self.store?.newTab(url: url, select: false)
+            } else {
+                self.load(url, isUserLoad: false)
+            }
         }
 
         if let url {
@@ -193,7 +227,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func wake() {
         guard let url = sleepingURL else { return }
         let page = internalPage
-        load(url)
+        if webView.backForwardList.currentItem != nil {
+            // The page was open before; loading it anew would add it to the tab's history again.
+            sleepingURL = nil
+            startUserLoad { webView.reload() }
+        } else {
+            load(url)
+        }
         internalPage = page
     }
 
@@ -206,13 +246,55 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     // MARK: - Navigation
 
-    func load(_ url: URL) {
+    func load(_ url: URL) { load(url, isUserLoad: true) }
+
+    /// - Parameter isUserLoad: False for an address that a page chose.
+    private func load(_ url: URL, isUserLoad: Bool) {
         cancelDialogs()
         sleepingURL = nil
         internalPage = nil
         loadError = nil
         pendingUpgrade = nil
-        webView.load(URLRequest(url: url))
+        if isUserLoad {
+            startUserLoad(of: url) { webView.load(URLRequest(url: url)) }
+        } else {
+            isLoadRequested = true
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    /// Starts a load whose address may be shown right away, since the user asked for it.
+    private func startUserLoad(of address: URL? = nil, _ start: () -> WKNavigation?) {
+        (isUserLoadPending, isLoadRequested) = (true, true)
+        requestedURL = address
+        userNavigation = start()
+        if userNavigation == nil { (isUserLoadPending, isLoadRequested) = (false, false) }
+        updateAddress()
+    }
+
+    /// Works out `url` from what is on screen and what is loading.
+    private func updateAddress() {
+        let address = isUserLoadPending ? webView.url ?? committedURL : committedURL ?? webView.url
+        let shown = address ?? sleepingURL
+        if url != shown { url = shown }
+    }
+
+    /// Called when WebKit's address changes: a load started, or the page changed its own address.
+    private func webViewAddressChanged(isSettled: Bool = false) {
+        updateAddress()
+        guard provisionalNavigation == nil, let page = committedURL, let url = webView.url, url != page,
+              SiteOrigin(url) == SiteOrigin(page) else { return }
+        if webView.isLoading {
+            // Either a load that is about to start, or a page changing its address while parts of
+            // it still load. By the next turn a load has started.
+            guard isSettled else {
+                return DispatchQueue.main.async { [weak self] in self?.webViewAddressChanged(isSettled: true) }
+            }
+            if isLoadRequested { return }
+        }
+        isUserLoadPending = false
+        pageChangedAddress(to: url)
+        updateAddress()
     }
 
     /// Loads whatever the user typed: a URL, a host name, a Capri page or a search.
@@ -244,25 +326,37 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else if loadError != nil {
             dismissError()
         } else {
-            webView.goBack()
+            startUserLoad { webView.goBack() }
         }
     }
 
     func goForward() {
         cancelDialogs()
         internalPage = nil
-        webView.goForward()
+        startUserLoad { webView.goForward() }
+    }
+
+    /// Stops loading. The page on screen stays as far as it got.
+    func stop() {
+        cancelDialogs()
+        cancelSignIns()
+        pendingUpgrade = nil
+        webView.stopLoading()
+        // WebKit says nothing about a load that hadn't started yet, and still counts it as loading.
+        if provisionalNavigation == nil {
+            isLoading = false
+            loadingStopped()
+        }
     }
 
     func reload() {
         cancelDialogs()
         if isLoading {
-            pendingUpgrade = nil
-            webView.stopLoading()
+            stop()
         } else if let failed = loadError?.url {
             load(failed)
         } else {
-            webView.reload()
+            startUserLoad { webView.reload() }
         }
     }
 
@@ -276,7 +370,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func dismissError() {
         loadError = nil
         // A page that never connected didn't replace the previous one, which is still there.
-        if !failedBeforeConnecting, webView.canGoBack { webView.goBack() }
+        if !failedBeforeConnecting, webView.canGoBack { startUserLoad { webView.goBack() } }
     }
 
     /// Applies the settings that live on the web view itself. Per-page settings
@@ -286,6 +380,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         applyZoom(settings)
         applyRuleLists(for: committedURL, settings)
         reader.apply(settings.readerStyle)
+        // An answer saved since, or a refusal for every site, replaces one given for this visit.
+        notificationSitesAllowedThisVisit = notificationSitesAllowedThisVisit.filter {
+            settings.sitePermissions[$0.key]?[.notifications] == nil || isPrivate
+        }
+        if settings.privateDecision(for: .notifications) == .deny { notificationSitesAllowedThisVisit = [] }
     }
 
     /// Attaches the rule lists, or takes them off where the user turned blocking off for a site.
@@ -375,6 +474,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isClosed = true
         cancelPermissionRequests()
         cancelDialogs()
+        cancelSignIns()
         iconTask?.cancel()
         audioObserver = nil
         webView.stopLoading()
@@ -388,11 +488,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     // MARK: - Permissions
 
     /// Settles a request from saved settings, or queues it for Capri's prompt.
-    private func requestPermission(host: String, kinds: [PermissionKind], decide: @escaping (Bool) -> Void) {
-        guard !host.isEmpty else { return decide(false) }
+    private func requestPermission(origin: SiteOrigin?, kinds: [PermissionKind], decide: @escaping (Bool) -> Void) {
         // A closed tab can't show a prompt, so nothing would ever answer it.
-        guard !isClosed else { return decide(false) }
-        if let request = PermissionPolicy.evaluate(host: host, kinds: kinds, isPrivate: isPrivate, decide: decide) {
+        guard let origin, !isClosed else { return decide(false) }
+        if let request = PermissionPolicy.evaluate(origin: origin, kinds: kinds, isPrivate: isPrivate, decide: decide) {
             enqueue(request)
         }
     }
@@ -413,8 +512,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         permissionRequests.removeAll()
     }
 
-    /// Sites allowed to notify without saving the answer (private windows, or Remember off).
-    private var notificationHostsAllowedThisSession: Set<String> = []
+    /// Sites allowed to notify without saving the answer (private windows, or Remember off), until
+    /// the tab goes to another site.
+    private var notificationSitesAllowedThisVisit: Set<SiteOrigin> = []
 
     private var hasPostedNotifications = false
 
@@ -429,27 +529,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else {
             return (nil, "Bad message")
         }
-        let host = BrowserSettings.siteKey(message.frameInfo.securityOrigin.host)
-        let settings = SettingsStore.shared.values
+        // The page can call this without the script Capri gave it, so nothing it says is trusted:
+        // the frame's site, its encryption and the user's click are all checked here.
+        guard let origin = SiteOrigin(message.frameInfo.securityOrigin), origin.isTrustworthy,
+              message.frameInfo.isMainFrame || origin == SiteOrigin(committedURL) else { return ("denied", nil) }
         switch action {
         case "request":
+            guard await ClickedElement.hadRecentGesture(in: message.frameInfo, of: webView) else { return ("default", nil) }
+            guard !permissionRequests.contains(where: { $0.kinds == [.notifications] }) else { return ("default", nil) }
             let allowed: Bool = await withCheckedContinuation { continuation in
-                requestPermission(host: host, kinds: [.notifications]) { allowed in
+                requestPermission(origin: origin, kinds: [.notifications]) { allowed in
                     continuation.resume(returning: allowed)
                 }
             }
-            if allowed { notificationHostsAllowedThisSession.insert(host) }
+            if allowed, !isClosed, isPrivate || SettingsStore.shared.values.decision(for: .notifications, origin: origin) != .allow {
+                notificationSitesAllowedThisVisit.insert(origin)
+            }
             return (allowed ? "granted" : "denied", nil)
         case "show":
-            let allowed = (!isPrivate && settings.decision(for: .notifications, host: host) == .allow)
-                || (settings.allowNotifications && notificationHostsAllowedThisSession.contains(host))
-            guard allowed, !isClosed else { return (false, nil) }
+            guard mayNotify(origin), !isClosed else { return (false, nil) }
             hasPostedNotifications = true
             let ok = await WebNotifications.shared.post(
                 title: body["title"] as? String ?? "",
                 body: body["body"] as? String ?? "",
                 tag: (body["tag"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                host: host,
+                host: origin.title,
                 id: body["id"] as? String ?? UUID().uuidString,
                 tab: self
             )
@@ -462,6 +566,38 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         default:
             return (nil, nil)
         }
+    }
+
+    /// Whether a site may show notifications from this tab right now.
+    func mayNotify(_ origin: SiteOrigin) -> Bool {
+        let settings = SettingsStore.shared.values
+        if !isPrivate {
+            switch settings.decision(for: .notifications, origin: origin) {
+            case .allow: return true
+            case .deny: return false
+            case .ask: break
+            }
+        }
+        return settings.privateDecision(for: .notifications) != .deny && notificationSitesAllowedThisVisit.contains(origin)
+    }
+
+    // MARK: - Signing in to a server
+
+    private func cancelSignIns() {
+        let waiting = signInRequests
+        signInRequests.removeAll()
+        waiting.forEach { $0.cancel() }
+    }
+
+    /// Answers the sign-in prompt on screen.
+    func signIn(_ request: SignInRequest, user: String, password: String) {
+        signInRequests.removeAll { $0.id == request.id }
+        request.signIn(user: user, password: password)
+    }
+
+    func declineSignIn(_ request: SignInRequest) {
+        signInRequests.removeAll { $0.id == request.id }
+        request.decline()
     }
 
     // MARK: - Dialogs
@@ -496,18 +632,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             webView.observe(\.title, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    // Without its process WebKit has no title for the page either.
+                    if webView.url == nil, self.url != nil { return }
                     self.title = webView.title ?? ""
-                    if let visit = self.currentVisit, visit.url == webView.url {
+                    if let visit = self.currentVisit {
                         HistoryStore.shared.updateTitle(self.title, for: visit.id)
                     }
                 }
             },
             webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if self.url?.host != webView.url?.host { self.forgetIcon() }
-                    self.url = webView.url
-                    self.recordInPageNavigation()
+                    self?.webViewAddressChanged()
                 }
             },
             webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] webView, _ in
@@ -517,7 +652,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 MainActor.assumeIsolated { self?.canGoForward = webView.canGoForward }
             },
             webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] webView, _ in
-                MainActor.assumeIsolated { self?.isLoading = webView.isLoading }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.isLoading = webView.isLoading
+                    if !webView.isLoading { self.loadingStopped() }
+                }
             },
             webView.observe(\.hasOnlySecureContent, options: [.initial, .new]) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.hasOnlySecureContent = webView.hasOnlySecureContent }
@@ -538,7 +677,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func refreshFavicon() {
         webView.evaluateJavaScript(SiteIcon.script, in: nil, in: ClickedElement.world) { [weak self] result in
             MainActor.assumeIsolated {
-                guard let self, let page = self.url, page.scheme == "http" || page.scheme == "https" else { return }
+                guard let self, let page = self.committedURL, page.scheme == "http" || page.scheme == "https" else { return }
                 self.loadIcon(from: SiteIcon.ranked(SiteIcon.candidates(from: try? result.get()), page: page), forPageAt: page)
             }
         }
@@ -553,6 +692,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         iconTask = Task { [weak self, isPrivate] in
             var data: Data?
             for address in addresses where data == nil && !Task.isCancelled {
+                guard await self?.mayLoadIcon(at: address, forPageAt: page) == true else { continue }
                 data = await SiteIconLoader.data(at: address)
             }
             guard !Task.isCancelled, let self else { return }
@@ -563,6 +703,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 FaviconStore.shared.save(data, forPageAt: page)
             }
         }
+    }
+
+    /// Whether the block lists let the page have an icon from another site. Capri fetches icons
+    /// itself, where the lists don't reach, so the page has to manage to load it first.
+    private func mayLoadIcon(at address: URL, forPageAt page: URL) async -> Bool {
+        guard !attachedLists.isEmpty, address.scheme != "data", !address.isSameSite(as: page) else { return true }
+        let result = try? await webView.callAsyncJavaScript(SiteIcon.probe, arguments: ["address": address.absoluteString],
+                                                            in: nil, contentWorld: ClickedElement.world)
+        return result as? Bool == true
     }
 
     private func forgetIcon() {
@@ -585,8 +734,9 @@ extension BrowserTab: WKNavigationDelegate {
         let settings = SettingsStore.shared.values
         let url = navigationAction.request.url
         if let url, let scheme = url.scheme, !WKWebView.handlesURLScheme(scheme) {
-            decisionHandler(.cancel, preferences)
+            // First, since the answer ends the load and with it who asked for it.
             openExternally(url, for: navigationAction)
+            decisionHandler(.cancel, preferences)
             return
         }
         preferences.allowsContentJavaScript = settings.javaScriptEnabled
@@ -650,7 +800,7 @@ extension BrowserTab: WKNavigationDelegate {
     func download(_ url: URL, chooseDestination: ((String) async -> URL?)? = nil) {
         var request = URLRequest(url: url)
         // Some sites only serve their images to their own pages. As usual, others see the site only.
-        if let page = webView.url, let scheme = page.scheme, let host = page.host, scheme == url.scheme {
+        if let page = committedURL, let scheme = page.scheme, let host = page.host, scheme == url.scheme {
             request.setValue("\(scheme)://\(host)/", forHTTPHeaderField: "Referer")
         }
         webView.startDownload(using: request) { [weak self] download in
@@ -666,9 +816,17 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loadError = nil
+        cancelSignIns()
+        provisionalNavigation = navigation
+        isLoadRequested = false
+        isUserLoadPending = navigation != nil && navigation === userNavigation
+        // A load it replaced may just have put back the lists of the page on screen.
+        applyRuleLists(for: webView.url, SettingsStore.shared.values)
+        updateAddress()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadEnded(navigation)
         show(error, beforeConnecting: true)
     }
 
@@ -676,12 +834,84 @@ extension BrowserTab: WKNavigationDelegate {
         show(error, beforeConnecting: false)
     }
 
+    /// Forgets a load that connected or failed, unless another has taken its place already.
+    private func loadEnded(_ navigation: WKNavigation?) {
+        if navigation == nil || navigation === provisionalNavigation {
+            provisionalNavigation = nil
+            cancelSignIns()
+        }
+        if navigation == nil || navigation === userNavigation {
+            userNavigation = nil
+            isUserLoadPending = false
+        }
+        updateAddress()
+    }
+
+    /// Nothing is loading any more, whether it finished, failed, or was stopped before it began.
+    private func loadingStopped() {
+        // What is on screen now stays there, so its own lists apply again.
+        applyRuleLists(for: committedURL, SettingsStore.shared.values)
+        (isUserLoadPending, isLoadRequested) = (false, false)
+        updateAddress()
+    }
+
+    /// Asks for the name and password when a page's own server wants them. Certificates keep
+    /// WebKit's strict checks, and so does everything else.
+    func webView(
+        _ webView: WKWebView,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        // Pictures and frames from elsewhere could otherwise fish for passwords on any page.
+        let host = challenge.protectionSpace.host
+        let isPagesOwn = host == webView.url?.host || host == committedURL?.host
+        let isAnswered = challenge.previousFailureCount == 0 && challenge.proposedCredential?.hasPassword == true
+        guard !isClosed, isPagesOwn, !isAnswered, let request = SignInRequest(challenge, answer: completionHandler) else {
+            return completionHandler(.performDefaultHandling, nil)
+        }
+        if !signInRequests.contains(where: { $0.joins(request) }) { signInRequests.append(request) }
+    }
+
+    /// The page's process ended: it crashed, or the system needed its memory.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard !isClosed, let address = url ?? committedURL else { return }
+        cancelPermissionRequests()
+        cancelDialogs()
+        cancelSignIns()
+        find.close()
+        reader.reset()
+        (userNavigation, provisionalNavigation) = (nil, nil)
+        (isUserLoadPending, isLoadRequested) = (false, false)
+        currentVisit = nil
+        let endedJustBefore = lastProcessEnd.map { Date.now.timeIntervalSince($0) < 60 } ?? false
+        lastProcessEnd = .now
+        if endedJustBefore {
+            // Loading it again and again would only keep the computer busy.
+            failedBeforeConnecting = false
+            loadError = LoadError(endedPage: address)
+        } else {
+            // A tab nobody is looking at loads again once it is selected, like a restored one.
+            sleepingURL = address
+            committedURL = nil
+            updateAddress()
+            if isOnScreen { wake() }
+        }
+    }
+
     /// Hands a link WebKit can't open to the app it is for. A frame can only do this on a click.
     private func openExternally(_ url: URL, for action: WKNavigationAction) {
         let isClick = action.navigationType == .linkActivated
         guard isClick || action.targetFrame?.isMainFrame != false else { return }
-        let host = action.sourceFrame.securityOrigin.host
-        onOpenExternalURL?(url, host.isEmpty ? nil : host, isClick)
+        if isUserLoadPending, !isClick, url == requestedURL {
+            onOpenExternalURL?(url, .user)
+        } else {
+            // A frame without a site of its own, such as a sandboxed one, speaks for its page. A
+            // typed address that leads to another app speaks for the site that was typed.
+            let host = action.sourceFrame.securityOrigin.host
+            let page = isUserLoadPending ? requestedURL : committedURL
+            let asks = host.isEmpty || (isUserLoadPending && !isClick) ? page?.host : host
+            onOpenExternalURL?(url, .page(host: asks, isClick: isClick))
+        }
     }
 
     private func show(_ error: Error, beforeConnecting: Bool) {
@@ -692,52 +922,66 @@ extension BrowserTab: WKNavigationDelegate {
         let failingURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? url
         let upgrade = pendingUpgrade?.host == failingURL?.host ? pendingUpgrade : nil
         failedBeforeConnecting = beforeConnecting
-        if beforeConnecting { applyRuleLists(for: committedURL, SettingsStore.shared.values) }
         loadError = LoadError(error: error, url: failingURL, upgradedFrom: upgrade)
         pendingUpgrade = nil
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        let isAnotherSite = SiteOrigin(webView.url) != SiteOrigin(committedURL)
         committedURL = webView.url
+        loadEnded(navigation)
+        // A redirect can end at a site with other settings than the one asked for.
+        applyRuleLists(for: committedURL, SettingsStore.shared.values)
+        if isAnotherSite { notificationSitesAllowedThisVisit = [] }
         blocked.reset()
         reader.reset()
         applyZoom(SettingsStore.shared.values)
         pendingUpgrade = nil
-        currentVisit = nil
         find.close()
         cancelPermissionRequests()
         cancelDialogs()
         hasShownDialog = false
         stopsDialogs = false
+        recordVisit()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshFavicon()
-        recordVisit()
         Task { await reader.check() }
     }
 
+    /// Adds the page to the history as soon as it connects. Its title follows when it arrives, so
+    /// a page the user leaves while pictures are still loading is remembered too.
     private func recordVisit() {
-        guard !isPrivate, let url, url.scheme == "http" || url.scheme == "https" else {
+        visitedItem = webView.backForwardList.currentItem
+        guard !isPrivate, let url = committedURL, url.scheme == "http" || url.scheme == "https" else {
             currentVisit = nil
             return
         }
-        currentVisit = (HistoryStore.shared.recordVisit(url: url, title: title), url)
-        visitedItem = webView.backForwardList.currentItem
+        currentVisit = (HistoryStore.shared.recordVisit(url: url, title: ""), url)
     }
 
-    /// Sites that change pages without loading (`history.pushState`) never finish a load, so
+    /// Sites that change pages without loading (`history.pushState`) never start a load, so
     /// their visits are recorded when the address changes.
-    private func recordInPageNavigation() {
-        guard let visit = currentVisit, !webView.isLoading, let url = webView.url, url != visit.url else { return }
+    private func pageChangedAddress(to url: URL) {
+        let previous = committedURL
         committedURL = url
-        let isSamePage = url.withoutFragment == visit.url.withoutFragment
+        let isSamePage = url.withoutFragment == previous?.withoutFragment
         if isSamePage || webView.backForwardList.currentItem === visitedItem {
             // A jump within the page, or the page tidying up its own address.
-            currentVisit = (visit.id, url)
+            currentVisit?.url = url
             return
         }
         reader.reset()
+        guard currentVisit != nil else {
+            // Private tabs keep no history, but the new page can be an article too.
+            visitedItem = webView.backForwardList.currentItem
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if let self, self.committedURL == url { await self.reader.check() }
+            }
+            return
+        }
         // The title still belongs to the previous page, and usually changes a moment later.
         let id = HistoryStore.shared.recordVisit(url: url, title: "")
         currentVisit = (id, url)
@@ -845,7 +1089,7 @@ extension BrowserTab: WKUIDelegate {
         case .cameraAndMicrophone: kinds = [.camera, .microphone]
         @unknown default: kinds = [.camera, .microphone]
         }
-        requestPermission(host: origin.host, kinds: kinds) { allowed in
+        requestPermission(origin: SiteOrigin(origin), kinds: kinds) { allowed in
             decisionHandler(allowed ? .grant : .deny)
         }
     }
@@ -858,11 +1102,19 @@ extension BrowserTab: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
     ) {
-        requestPermission(host: origin.host, kinds: [.location]) { allowed in
+        requestPermission(origin: SiteOrigin(origin), kinds: [.location]) { allowed in
             decisionHandler(allowed ? .grant : .deny)
         }
     }
     #endif
+}
+
+/// Who asked to open a link in another app.
+enum ExternalLinkSource: Equatable {
+    /// The user typed or chose the address.
+    case user
+    /// A page. `host` is its site, when it has one.
+    case page(host: String?, isClick: Bool)
 }
 
 /// A page that couldn't be loaded, and why, in words for the error page.
@@ -880,6 +1132,9 @@ struct LoadError: Equatable {
     /// offered when the site is what failed, not when this device is offline.
     init(error: NSError, url: URL?, upgradedFrom httpURL: URL?) {
         self.init(error: error, url: url)
+        // A wrong certificate can be the sign of someone in the network, and going on without
+        // encryption is exactly what they would want.
+        guard !Self.isWrongCertificate(error) else { return }
         let unreachable: Set<Int> = [
             NSURLErrorNotConnectedToInternet, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
             NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed,
@@ -887,6 +1142,23 @@ struct LoadError: Equatable {
         if let httpURL, !(error.domain == NSURLErrorDomain && unreachable.contains(error.code)) {
             offerInsecure(httpURL)
         }
+    }
+
+    private static func isWrongCertificate(_ error: NSError) -> Bool {
+        error.domain == NSURLErrorDomain && [
+            NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
+            NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
+            NSURLErrorClientCertificateRejected, NSURLErrorClientCertificateRequired,
+        ].contains(error.code)
+    }
+
+    /// For a page whose process ended again right after it was loaded again.
+    init(endedPage url: URL) {
+        self.url = url
+        title = "This Page Keeps Stopping"
+        message = "\(url.host ?? "This page") stopped working twice in a row. It may need more memory than is free, or have a problem of its own."
+        isCertificateProblem = false
+        code = 0
     }
 
     private mutating func offerInsecure(_ url: URL) {
@@ -900,13 +1172,8 @@ struct LoadError: Equatable {
         self.url = url
         code = error.code
         let host = url?.host ?? "This site"
-        let certificateCodes: Set<Int> = [
-            NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
-            NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-            NSURLErrorClientCertificateRejected, NSURLErrorClientCertificateRequired,
-            NSURLErrorSecureConnectionFailed,
-        ]
-        isCertificateProblem = error.domain == NSURLErrorDomain && certificateCodes.contains(error.code)
+        isCertificateProblem = Self.isWrongCertificate(error)
+            || (error.domain == NSURLErrorDomain && error.code == NSURLErrorSecureConnectionFailed)
 
         switch (error.domain, error.code) {
         case (NSURLErrorDomain, NSURLErrorServerCertificateHasBadDate):
@@ -941,6 +1208,12 @@ struct LoadError: Equatable {
     }
 }
 
-private extension URL {
-    var withoutFragment: String { absoluteString.components(separatedBy: "#")[0] }
+extension URL {
+    fileprivate var withoutFragment: String { absoluteString.components(separatedBy: "#")[0] }
+
+    /// Whether two addresses are on one host, or one's host is part of the other's.
+    func isSameSite(as other: URL) -> Bool {
+        guard let a = host.map(BrowserSettings.siteKey), let b = other.host.map(BrowserSettings.siteKey) else { return false }
+        return a == b || a.hasSuffix(".\(b)") || b.hasSuffix(".\(a)")
+    }
 }

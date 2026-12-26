@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = WebNotifications.shared
 
         BrowsingData.clearAppNetworkData()
+        PageSource.removeLeftovers()
         keepBlockListsFresh()
         CloudSync.shared.start()
         // Tells iCloud where to send word of changes from other devices.

@@ -112,7 +112,7 @@ struct HistoryPage: View {
 
             if hoveredID == entry.id {
                 Button {
-                    history.remove([entry.id])
+                    BrowsingData.removeVisits([entry.id])
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
@@ -142,7 +142,7 @@ struct HistoryPage: View {
                 NSPasteboard.general.setString(entry.url.absoluteString, forType: .string)
             }
             Divider()
-            Button("Remove from History", role: .destructive) { history.remove([entry.id]) }
+            Button("Remove from History", role: .destructive) { BrowsingData.removeVisits([entry.id]) }
         }
         .help(entry.url.absoluteString)
     }

@@ -2,6 +2,19 @@ import XCTest
 
 @MainActor
 final class HistoryStoreTests: CapriTestCase {
+
+    func testRemovingVisitsForgetsTheIconsOfTheirSites() {
+        let icon = Data([1]), store = HistoryStore.shared
+        let ids = ["https://gone.example/a", "https://stays.example/a", "https://stays.example/b"].map { address in
+            let url = URL(string: address)!
+            FaviconStore.shared.save(icon, forPageAt: url)
+            return store.recordVisit(url: url, title: "")
+        }
+        BrowsingData.removeVisits([ids[0], ids[1]])
+        XCTAssertEqual(Array(FaviconStore.shared.icons.keys), ["stays.example"])
+        BrowsingData.clearHistory(since: .now.addingTimeInterval(-60))
+        XCTAssertTrue(FaviconStore.shared.icons.isEmpty)
+    }
     private func url(_ path: String) -> URL { URL(string: "https://example.com/\(path)")! }
 
     func testVisitsSurviveReloadNewestFirst() {

@@ -37,6 +37,7 @@ struct TabRow: View {
                     .help("This page is waiting for an answer")
             }
 
+            CaptureBadge(tab: tab)
             SoundButton(tab: tab)
 
             if isHovering {
@@ -83,6 +84,7 @@ struct PinnedTab: View {
                     .fill(Color.primary.opacity(isSelected ? 0.14 : (isHovering ? 0.09 : 0.05)))
             }
             .overlay(alignment: .topTrailing) { SoundButton(tab: tab) }
+            .overlay(alignment: .topLeading) { CaptureBadge(tab: tab).padding(2) }
             .contentShape(Rectangle())
             .onTapGesture { state.tabs.select(tab) }
             .onHover { isHovering = $0 }
@@ -92,6 +94,28 @@ struct PinnedTab: View {
             .accessibilityLabel("\(tab.displayTitle), pinned")
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { state.tabs.select(tab) }
+    }
+}
+
+/// Shows that a page is using the camera or microphone. Clicking it stops that.
+struct CaptureBadge: View {
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        if tab.isUsingCamera || tab.isUsingMicrophone {
+            let device = tab.isUsingCamera ? "camera" : "microphone"
+            Button { tab.stopCapture() } label: {
+                Image(systemName: tab.isUsingCamera ? "video.fill" : "mic.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 16)
+                    .background(Capsule().fill(tab.isUsingCamera ? Color.green : Color.orange))
+            }
+            .buttonStyle(.plain)
+            .help("This page is using your \(device). Click to stop.")
+            .accessibilityLabel("Using your \(device)")
+            .accessibilityHint("Stops it")
+        }
     }
 }
 

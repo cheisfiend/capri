@@ -53,8 +53,8 @@ final class BrowserWindowState: ObservableObject {
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
-        tabs.onOpenExternalURL = { [weak self] url, host, isUserAction in
-            self?.externalLinks.open(url, from: host, isUserAction: isUserAction, in: self?.window)
+        tabs.onOpenExternalURL = { [weak self] url, source in
+            self?.externalLinks.open(url, from: source, in: self?.window)
         }
 
         tabs.onChooseFiles = { [weak self] parameters, answer in
@@ -173,6 +173,7 @@ final class BrowserWindowState: ObservableObject {
                     guard let self, let window = self.window, note.object as? NSWindow === window else { return }
                     if !self.isPrivate { SessionStore.shared.unregister(self) }
                     self.isClosed = true
+                    SourceWindow.closeAll(from: self)
                     self.tabs.closeAll()
                 }
             }
@@ -330,7 +331,7 @@ final class BrowserWindowState: ObservableObject {
         let title = "Source of \(AddressResolver.displayString(for: tab.committedURL))"
         Task {
             do {
-                SourceWindow.show(try await PageSource.load(from: tab.webView), title: title)
+                SourceWindow.show(try await PageSource.load(from: tab.webView), title: title, from: self)
             } catch {
                 show(notice: "Couldn't Get the Page Source")
             }

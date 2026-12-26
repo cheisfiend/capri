@@ -9,6 +9,7 @@ struct BrowserView: View {
     init(isPrivate: Bool = false) {
         _state = StateObject(wrappedValue: BrowserWindowState(isPrivate: isPrivate))
     }
+    @ObservedObject private var storage = StorageProblems.shared
     @FocusState private var addressFocused: Bool
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,6 +55,14 @@ struct BrowserView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .bottom) {
+            if let problem = storage.current {
+                StorageNotice(problem: problem) { storage.dismiss() }
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: storage.current)
         .animation(.easeOut(duration: 0.14), value: state.overlay)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: state.notice)
         .background(VisualEffectBackground())
@@ -143,6 +152,33 @@ struct BrowserView: View {
         state.trafficLightsCenterY = lights.centerY
         state.trafficLightsTrailingX = lights.trailingX
         lights.setVisible(state.panel.isVisible, animated: false)
+    }
+}
+
+/// Says that one of Capri's own files was damaged or couldn't be saved. Stays until dismissed.
+private struct StorageNotice: View {
+    let problem: StorageProblems.Problem
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .foregroundStyle(.secondary)
+            Text(problem.message)
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let file = problem.file {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            }
+            Button("OK", action: dismiss)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: 520)
+        .panelGlass(cornerRadius: 16, isFloating: true)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -279,6 +315,16 @@ private struct PageView: View {
                 .transition(.opacity)
             }
 
+            if let request = tab.signInRequests.first, tab.internalPage == nil {
+                SignInView(request: request) { user, password in
+                    tab.signIn(request, user: user, password: password)
+                } onCancel: {
+                    tab.declineSignIn(request)
+                }
+                .id(request.id)
+                .transition(.opacity)
+            }
+
             if let page = tab.internalPage {
                 internalView(for: page)
                     // Capri's own pages make room for the floating panel instead of hiding under it.
@@ -316,6 +362,7 @@ private struct PageView: View {
         .animation(.easeOut(duration: 0.15), value: find.isActive)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: tab.permissionRequests.first?.id)
         .animation(.easeOut(duration: 0.12), value: tab.dialogs.first?.id)
+        .animation(.easeOut(duration: 0.12), value: tab.signInRequests.first?.id)
         .animation(.easeOut(duration: 0.2), value: tab.isBlank)
         .animation(.easeOut(duration: 0.15), value: tab.internalPage)
         .animation(.easeOut(duration: 0.18), value: reader.isActive)

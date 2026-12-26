@@ -10,7 +10,8 @@ final class PageSource: NSObject, WKDownloadDelegate {
 
     private var continuation: CheckedContinuation<String, Error>?
     private var encoding: String?
-    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("Source-\(UUID().uuidString)")
+    private static let prefix = "Source-"
+    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)\(UUID().uuidString)")
     private static var running: Set<PageSource> = []
 
     static func load(from webView: WKWebView) async throws -> String {
@@ -25,6 +26,15 @@ final class PageSource: NSObject, WKDownloadDelegate {
         return try await withCheckedThrowingContinuation { continuation in
             source.continuation = continuation
             webView.startDownload(using: request) { $0.delegate = source }
+        }
+    }
+
+    /// Deletes files left behind when Capri ended while it was reading one.
+    static func removeLeftovers(in folder: URL = FileManager.default.temporaryDirectory) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix(prefix)
+            && UUID(uuidString: String(file.lastPathComponent.dropFirst(prefix.count))) != nil {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 

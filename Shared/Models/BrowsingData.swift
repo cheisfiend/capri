@@ -31,7 +31,24 @@ enum BrowsingData {
         if date == nil {
             DownloadManager.shared.clearFinished()
             FaviconStore.shared.removeAll(exceptFor: BookmarkStore.shared.allBookmarks.compactMap(\.url))
+        } else {
+            forgetUnusedIcons()
         }
+    }
+
+    /// Removes single visits.
+    static func removeVisits(_ ids: Set<HistoryEntry.ID>) {
+        HistoryStore.shared.remove(ids)
+        forgetUnusedIcons()
+    }
+
+    /// Drops the icons of sites that are in nothing Capri still keeps, since they name the site.
+    static func forgetUnusedIcons() {
+        let tabs = TabStore.openStores.filter { !$0.isPrivate }.flatMap(\.allTabs).compactMap(\.url)
+        let workspaces = WorkspaceStore.shared.workspaces.flatMap(\.tabs).compactMap(\.url)
+        let closed = ClosedTabList.shared.items.map(\.url)
+        let bookmarks = BookmarkStore.shared.allBookmarks.compactMap(\.url)
+        FaviconStore.shared.prune(keeping: HistoryStore.shared.entries.map(\.url) + tabs + workspaces + closed + bookmarks)
     }
 
     /// Erases everything except bookmarks and settings.

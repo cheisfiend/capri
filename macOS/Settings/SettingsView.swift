@@ -212,12 +212,7 @@ private struct WebsitesSettings: View {
     @ObservedObject private var store = SettingsStore.shared
     @State private var kind: PermissionKind = .camera
 
-    private var sites: [String] {
-        store.values.sitePermissions
-            .filter { $0.value[kind] != nil }
-            .map(\.key)
-            .sorted()
-    }
+    private var sites: [(origin: SiteOrigin, decision: PermissionDecision)] { store.values.sites(with: kind) }
 
     var body: some View {
         Form {
@@ -248,25 +243,7 @@ private struct WebsitesSettings: View {
                     Text("No websites yet. Answers you ask Capri to remember appear here.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(sites, id: \.self) { host in
-                        HStack {
-                            FaviconView(url: URL(string: "https://\(host)"))
-                            Text(host)
-                            Spacer()
-                            Picker(host, selection: siteBinding(host)) {
-                                ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
-                            }
-                            .labelsHidden()
-                            .fixedSize()
-                            Button {
-                                store.values.setDecision(nil, for: kind, host: host)
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Forget \(host)")
-                        }
-                    }
+                    ForEach(sites, id: \.origin) { SitePermissionRow(origin: $0.origin, kind: kind, decision: $0.decision) }
                 }
             }
         }
@@ -280,12 +257,36 @@ private struct WebsitesSettings: View {
             set: { store.values.defaultPermissions[kind] = $0 }
         )
     }
+}
 
-    private func siteBinding(_ host: String) -> Binding<PermissionDecision> {
-        Binding(
-            get: { store.values.sitePermissions[host]?[kind] ?? .ask },
-            set: { store.values.setDecision($0, for: kind, host: host) }
-        )
+/// A website with the answer saved for it, which can be changed or forgotten.
+private struct SitePermissionRow: View {
+    let origin: SiteOrigin
+    let kind: PermissionKind
+    let decision: PermissionDecision
+
+    var body: some View {
+        HStack {
+            FaviconView(url: origin.url)
+            Text(origin.key)
+            Spacer()
+            Picker(origin.key, selection: Binding(
+                get: { decision },
+                set: { SettingsStore.shared.values.setDecision($0, for: kind, origin: origin) }
+            )) {
+                ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Button {
+                SettingsStore.shared.values.setDecision(nil, for: kind, origin: origin)
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("Forget \(origin.key)")
+            .accessibilityLabel("Forget \(origin.key)")
+        }
     }
 }
 
@@ -294,12 +295,7 @@ private struct WebsitesSettings: View {
 private struct NotificationSettings: View {
     @ObservedObject private var store = SettingsStore.shared
 
-    private var sites: [(host: String, decision: PermissionDecision)] {
-        store.values.sitePermissions.compactMap { host, kinds in
-            kinds[.notifications].map { (host, $0) }
-        }
-        .sorted { $0.host < $1.host }
-    }
+    private var sites: [(origin: SiteOrigin, decision: PermissionDecision)] { store.values.sites(with: .notifications) }
 
     var body: some View {
         Form {
@@ -314,28 +310,7 @@ private struct NotificationSettings: View {
                     Text("No websites have asked yet.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(sites, id: \.host) { site in
-                        HStack {
-                            FaviconView(url: URL(string: "https://\(site.host)"))
-                            Text(site.host)
-                            Spacer()
-                            Picker(site.host, selection: Binding(
-                                get: { site.decision },
-                                set: { store.values.setDecision($0, for: .notifications, host: site.host) }
-                            )) {
-                                ForEach(PermissionDecision.allCases) { Text($0.title).tag($0) }
-                            }
-                            .labelsHidden()
-                            .fixedSize()
-                            Button {
-                                store.values.setDecision(nil, for: .notifications, host: site.host)
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Forget \(site.host)")
-                        }
-                    }
+                    ForEach(sites, id: \.origin) { SitePermissionRow(origin: $0.origin, kind: .notifications, decision: $0.decision) }
                 }
             }
             .disabled(!store.values.allowNotifications)

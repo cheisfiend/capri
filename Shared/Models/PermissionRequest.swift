@@ -5,14 +5,15 @@ import Foundation
 @MainActor
 final class PermissionRequest: Identifiable {
     let id = UUID()
-    /// The site asking, without `www.`.
-    let host: String
+    let origin: SiteOrigin
+    /// The site asking, as the prompt names it.
+    var host: String { origin.title }
     /// What it asks for. Camera and microphone can be asked for together.
     let kinds: [PermissionKind]
     private var handler: ((Bool) -> Void)?
 
-    init(host: String, kinds: [PermissionKind], handler: @escaping (Bool) -> Void) {
-        self.host = BrowserSettings.siteKey(host)
+    init(origin: SiteOrigin, kinds: [PermissionKind], handler: @escaping (Bool) -> Void) {
+        self.origin = origin
         self.kinds = kinds
         self.handler = handler
     }
@@ -34,7 +35,7 @@ final class PermissionRequest: Identifiable {
         self.handler = nil
         if remember {
             for kind in kinds {
-                SettingsStore.shared.values.setDecision(allowed ? .allow : .deny, for: kind, host: host)
+                SettingsStore.shared.values.setDecision(allowed ? .allow : .deny, for: kind, origin: origin)
             }
         }
         handler(allowed)
@@ -52,14 +53,14 @@ enum PermissionPolicy {
     /// Calls `decide` straight away when the settings already answer every kind;
     /// otherwise returns a request for the prompt.
     static func evaluate(
-        host: String,
+        origin: SiteOrigin,
         kinds: [PermissionKind],
         isPrivate: Bool,
         decide: @escaping (Bool) -> Void
     ) -> PermissionRequest? {
         let settings = SettingsStore.shared.values
         let decisions = kinds.map {
-            isPrivate ? settings.privateDecision(for: $0) : settings.decision(for: $0, host: host)
+            isPrivate ? settings.privateDecision(for: $0) : settings.decision(for: $0, origin: origin)
         }
         if decisions.contains(.deny) {
             decide(false)
@@ -69,6 +70,6 @@ enum PermissionPolicy {
             decide(true)
             return nil
         }
-        return PermissionRequest(host: host, kinds: kinds, handler: decide)
+        return PermissionRequest(origin: origin, kinds: kinds, handler: decide)
     }
 }

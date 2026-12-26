@@ -88,20 +88,7 @@ struct AddressField: View {
                 .help("Blocking is paused on this website")
             }
 
-            if tab.isUsingCamera || tab.isUsingMicrophone {
-                Button {
-                    tab.stopCapture()
-                } label: {
-                    Image(systemName: tab.isUsingCamera ? "video.fill" : "mic.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 20, height: 16)
-                        .background(Capsule().fill(tab.isUsingCamera ? Color.green : Color.orange))
-                }
-                .buttonStyle(.plain)
-                .help(tab.isUsingCamera ? "This page is using your camera. Click to stop."
-                                        : "This page is using your microphone. Click to stop.")
-            }
+            CaptureBadge(tab: tab)
 
             if showsStar {
                 let isBookmarked = bookmarks.isBookmarked(tab.url)

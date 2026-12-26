@@ -48,6 +48,7 @@ final class TabStoreTests: CapriTestCase {
             let opened = store.newTab(url: server.url("/a"))
             (tab, webView) = (opened, opened.webView)
             await wait("the page") { opened.committedURL != nil && !opened.isLoading }
+            try await pretendClick(in: opened)
             _ = try await opened.webView.evaluateJavaScript(
                 "webkit.messageHandlers.capriNotifications.postMessage({ action: 'request' }); 1"
             )
@@ -55,6 +56,49 @@ final class TabStoreTests: CapriTestCase {
             store.close(opened)
         }
         await wait("the tab to be freed") { tab == nil && webView == nil }
+    }
+
+    func testPagesCantAskToNotifyWithoutAClick() async throws {
+        let server = try await TestServer(pages: ["/a": .init(body: "<title>Alpha</title>")])
+        let store = TabStore(initialURL: server.url("/a"), isPrivate: true)
+        let tab = store.tabs[0]
+        await wait("the page") { tab.committedURL != nil && !tab.isLoading }
+        let ask = "return await webkit.messageHandlers.capriNotifications.postMessage({ action: 'request' })"
+        let answer = try await tab.webView.callAsyncJavaScript(ask, contentWorld: .page)
+        XCTAssertEqual(answer as? String, "default")
+        XCTAssertTrue(tab.permissionRequests.isEmpty)
+        store.closeAll()
+    }
+
+    func testAnswersForThisVisitEndWithItAndYieldToSettings() async throws {
+        let server = try await TestServer(pages: ["/a": .init(body: "<title>Alpha</title>"), "/b": .init(body: "<title>Beta</title>")])
+        let store = TabStore(initialURL: server.url("/a"))
+        let tab = store.tabs[0], origin = try XCTUnwrap(SiteOrigin(server.url("/a")))
+        await wait("the page") { tab.committedURL != nil && !tab.isLoading }
+
+        func allow(remember: Bool) async throws {
+            try await pretendClick(in: tab)
+            _ = try await tab.webView.evaluateJavaScript(
+                "webkit.messageHandlers.capriNotifications.postMessage({ action: 'request' }).then((a) => { document.title = a }); 1"
+            )
+            await wait("the prompt") { !tab.permissionRequests.isEmpty }
+            tab.answer(tab.permissionRequests[0], allowed: true, remember: remember)
+            await wait("the answer") { tab.title == "granted" }
+        }
+
+        try await allow(remember: false)
+        XCTAssertTrue(tab.mayNotify(origin))
+        tab.load(server.url("/b", host: "127.0.0.1"))
+        await wait("the other site") { tab.title == "Beta" }
+        XCTAssertFalse(tab.mayNotify(origin), "Another site ends the visit")
+
+        tab.load(server.url("/a"))
+        await wait("the page again") { tab.title == "Alpha" && !tab.isLoading }
+        try await allow(remember: true)
+        XCTAssertTrue(tab.mayNotify(origin))
+        SettingsStore.shared.values.setDecision(.deny, for: .notifications, origin: origin)
+        XCTAssertFalse(tab.mayNotify(origin), "A saved Deny wins")
+        store.closeAll()
     }
 
     func testClosedWindowIsFreed() async {

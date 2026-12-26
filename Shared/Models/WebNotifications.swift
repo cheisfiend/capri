@@ -29,9 +29,7 @@ final class WebNotifications: NSObject {
     static func userScript(for settings: BrowserSettings, isPrivate: Bool) -> WKUserScript {
         var map: [String: String] = [:]
         if settings.allowNotifications && !isPrivate {
-            for (host, kinds) in settings.sitePermissions {
-                if let decision = kinds[.notifications] { map[host] = decision.rawValue }
-            }
+            for site in settings.sites(with: .notifications) { map[site.origin.serialized] = site.decision.rawValue }
         }
         let decision = isPrivate ? settings.privateDecision(for: .notifications) : settings.defaultDecision(for: .notifications)
         let defaultValue = settings.allowNotifications ? decision.rawValue : "deny"
@@ -91,9 +89,8 @@ final class WebNotifications: NSObject {
       const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.capriNotifications;
       if (!handler) return;
       const sites = __SITES__;
-      const host = location.hostname.replace(/^www\./, "");
       const toWeb = (d) => d === "allow" ? "granted" : (d === "deny" ? "denied" : "default");
-      let permission = window.isSecureContext ? toWeb(sites[host] || "__DEFAULT__") : "denied";
+      let permission = window.isSecureContext ? toWeb(sites[location.origin] || "__DEFAULT__") : "denied";
       const live = new Map();
 
       class Notification extends EventTarget {

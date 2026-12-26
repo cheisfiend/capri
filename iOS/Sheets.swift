@@ -211,7 +211,7 @@ struct HistorySheet: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .swipeActions { Button("Delete", role: .destructive) { store.remove([visit.id]) } }
+                            .swipeActions { Button("Delete", role: .destructive) { BrowsingData.removeVisits([visit.id]) } }
                         }
                     }
                 }

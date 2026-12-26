@@ -13,14 +13,42 @@ enum SiteIconLoader {
         return URLSession(configuration: configuration)
     }()
 
+    /// The largest icon worth having. The rest of a longer answer is never read.
+    static let sizeLimit = 256_000
+
     static func data(at url: URL) async -> Data? {
-        guard ["http", "https", "data"].contains(url.scheme?.lowercased()) else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("image/*", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await session.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode ?? 200 < 400,
-              data.count < 256_000, SiteIcon.isImage(data) else { return nil }
-        return data
+        guard let scheme = url.scheme?.lowercased(), ["http", "https", "data"].contains(scheme) else { return nil }
+        var data = Data()
+        if scheme == "data" {
+            // Part of the page, so it is here already.
+            guard url.absoluteString.utf8.count < sizeLimit * 2,
+                  let (content, _) = try? await session.data(from: url) else { return nil }
+            data = content
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("image/*", forHTTPHeaderField: "Accept")
+            guard let (bytes, response) = try? await session.bytes(for: request, delegate: SameSiteRedirects(url: url)),
+                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 300,
+                  response.expectedContentLength < sizeLimit else { return nil }
+            do {
+                for try await byte in bytes {
+                    data.append(byte)
+                    if data.count >= sizeLimit { return nil }
+                }
+            } catch { return nil }
+        }
+        return data.count < sizeLimit && SiteIcon.isImage(data) ? data : nil
+    }
+
+    /// Keeps an icon's request from being sent on to another site, which the block lists may stop.
+    private final class SameSiteRedirects: NSObject, URLSessionTaskDelegate {
+        private let url: URL
+        init(url: URL) { self.url = url }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            request.url?.isSameSite(as: url) == true ? request : nil
+        }
     }
 }
 
@@ -59,6 +87,15 @@ final class FaviconStore: ObservableObject {
             icons[extra] = nil
         }
         file.save(icons)
+    }
+
+    /// Forgets the icons of sites that none of the given pages belong to.
+    func prune(keeping pages: some Sequence<URL>) {
+        let kept = Set(pages.lazy.compactMap(Self.key))
+        let left = icons.filter { kept.contains($0.key) }
+        guard left.count != icons.count else { return }
+        icons = left
+        file.saveNow(icons)
     }
 
     /// Forgets every icon except those of the given pages, which are still bookmarked.

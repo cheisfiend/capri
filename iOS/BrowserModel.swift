@@ -15,7 +15,8 @@ final class BrowserModel: ObservableObject {
     struct ExternalLink: Identifiable {
         let id = UUID()
         let url: URL
-        let host: String
+        /// The site that asked, or nil when the page has none.
+        let host: String?
     }
 
     private let normalTabs: TabStore
@@ -52,7 +53,7 @@ final class BrowserModel: ObservableObject {
     var selectedTab: BrowserTab? { tabs.selectedTab }
 
     private func connect(_ tabs: TabStore) {
-        tabs.onOpenExternalURL = { [weak self] in self?.openExternally($0, from: $1, isUserAction: $2) }
+        tabs.onOpenExternalURL = { [weak self] in self?.openExternally($0, from: $1) }
         tabs.onCloseLastTab = { [weak self, weak tabs] in
             if let tab = tabs?.selectedTab { self?.close(tab) }
         }
@@ -159,13 +160,14 @@ final class BrowserModel: ObservableObject {
 
     /// Email and phone links the user tapped open right away. Anything else is asked first, since
     /// a page could otherwise start other apps on its own.
-    private func openExternally(_ url: URL, from host: String?, isUserAction: Bool) {
+    private func openExternally(_ url: URL, from source: ExternalLinkSource) {
         let trusted: Set<String> = ["mailto", "tel", "sms", "facetime", "facetime-audio"]
-        guard let host, !(isUserAction && trusted.contains(url.scheme?.lowercased() ?? "")) else {
+        switch source {
+        case .page(let host, let isClick) where !(isClick && trusted.contains(url.scheme?.lowercased() ?? "")):
+            if externalLink == nil { externalLink = ExternalLink(url: url, host: host.map(BrowserSettings.siteKey)) }
+        case .user, .page:
             UIApplication.shared.open(url)
-            return
         }
-        if externalLink == nil { externalLink = ExternalLink(url: url, host: BrowserSettings.siteKey(host)) }
     }
 
     // MARK: - Notices
