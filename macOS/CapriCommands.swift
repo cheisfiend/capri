@@ -7,11 +7,14 @@ struct CapriCommands: Commands {
     @ObservedObject private var favicons = FaviconStore.shared
     @ObservedObject private var bookmarks = BookmarkStore.shared
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     /// Longest page title shown in the History and Bookmarks menus.
     static let menuTitleLimit = 40
 
     var body: some Commands {
+        let _ = WindowOpener.shared.use(openWindow: { openWindow(id: $0) }, openSettings: { openSettings() })
+
         // File
         // Replaces the system's items, which would list private windows a second time.
         CommandGroup(replacing: .newItem) {

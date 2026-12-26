@@ -13,10 +13,7 @@ struct CapriApp: App {
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
 
         BrowserTab.makeWebView = { PageWebView(frame: .zero, configuration: $0) }
-        PageWebView.openPrivately = { url in
-            BrowserWindowState.nextPrivateURL = url
-            EnvironmentValues().openWindow(id: Self.privateWindowID)
-        }
+        PageWebView.openPrivately = { WindowOpener.shared.openPrivateWindow(for: $0) }
     }
 
     static let windowID = "main"

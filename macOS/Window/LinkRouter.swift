@@ -30,7 +30,7 @@ final class LinkRouter {
             // SwiftUI opens no window by itself when a link launches the app. The link can arrive
             // before launching has finished, so wait a turn and check again.
             Task {
-                if !waiting.isEmpty, frontWindow == nil { EnvironmentValues().openWindow(id: CapriApp.windowID) }
+                if !waiting.isEmpty, frontWindow == nil { WindowOpener.shared.openWindow() }
             }
         }
     }

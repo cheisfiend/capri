@@ -16,7 +16,7 @@ extension BrowserWindowState {
         // What people do most comes first; the empty palette lists them in this order.
         add("New Tab", "plus", "⌘T") { self.newTab() }
         add("New Private Window", "hand.raised", "⇧⌘N", "incognito secret") {
-            EnvironmentValues().openWindow(id: CapriApp.privateWindowID)
+            WindowOpener.shared.openPrivateWindow()
         }
         add(tab?.reader.isActive == true ? "Close Reader Mode" : "Open Reader Mode", "doc.plaintext", "⇧⌘R",
             "toggle article read text", when: showsPage) { self.toggleReader() }
@@ -67,8 +67,8 @@ extension BrowserWindowState {
         add("View Page Source", "chevron.left.forwardslash.chevron.right", "⌥⌘U", "html developer", when: showsPage) { self.viewSource() }
         add("Show or Hide Web Inspector", "hammer", "⌥⌘I", "developer tools toggle",
             when: showsPage && tab?.webView.canToggleInspector == true) { self.toggleInspector() }
-        add("New Window", "macwindow", "⌘N") { EnvironmentValues().openWindow(id: CapriApp.windowID) }
-        add("Settings…", "gearshape", "⌘,", "preferences options") { EnvironmentValues().openSettings() }
+        add("New Window", "macwindow", "⌘N") { WindowOpener.shared.openWindow() }
+        add("Settings…", "gearshape", "⌘,", "preferences options") { WindowOpener.shared.openSettings() }
         return list
     }
 
@@ -81,7 +81,7 @@ extension BrowserWindowState {
         let alert = NSAlert()
         alert.messageText = "Clear browsing data?"
         alert.informativeText = "Clearing history also forgets recently closed tabs and saved site icons. Clearing everything removes cookies and website storage too, which signs you out of websites. Bookmarks, workspaces and settings are kept. It can't be undone."
-            + (CloudSync.shared.isOn ? " With iCloud sync on, history is also cleared on your other devices." : "")
+            + CloudSync.shared.clearingNote
         for title in ["Clear History", "Clear Everything"] {
             let button = alert.addButton(withTitle: title)
             button.hasDestructiveAction = true
