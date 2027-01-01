@@ -54,7 +54,7 @@ The **Capri iOS** scheme builds the iPhone and iPad app, for iOS 17 or later. It
 
 iCloud sync and passkeys need permissions from Apple, so they are off in a build you make this way. [Setting up iCloud sync](docs/ICLOUD.md) and [Passwords and passkeys](docs/PASSWORDS.md) say how to get them.
 
-Pull requests and `main` are set up to be built and tested with Xcode 16 and Xcode 27 on GitHub (`.github/workflows/ci.yml`), but no run has finished so far, because no Mac runner was free. What has been checked, by hand, is Xcode 27.3 on macOS 27.3.1 and the iOS 27.3 simulator. Treat Xcode 16, macOS 14 to 26 and iOS 17 to 26 as untested until those builds pass.
+Capri is built and tested on a Mac, not by GitHub. What has been checked is Xcode 27.3 on macOS 27.3.1 and the iOS 27.3 simulator. Treat Xcode 16, macOS 14 to 26 and iOS 17 to 26 as untested.
 
 Some features use APIs that are only in newer SDKs, and are left out when you build with an older Xcode: HTTPS-Only mode needs Xcode 16.2, Liquid Glass needs Xcode 26, and website location, the `Sec-GPC` header and Enhanced Security need Xcode 27.
 
