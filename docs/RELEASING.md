@@ -1,7 +1,7 @@
 # Releasing Capri
 
 `scripts/package.sh` archives Capri and makes `build/release/Capri-<version>.dmg`. It works with no
-Apple Developer account. Testing and packaging are done on your own Mac; nothing runs on GitHub.
+Apple Developer account. Testing and packaging are done on your own Mac, not on GitHub.
 
 ## Making a release
 
