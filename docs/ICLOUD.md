@@ -32,8 +32,7 @@ change `aps-environment` to `production`.
 Always set both together. On iOS, a container name in a build without the permission ends the app at
 launch, because CloudKit refuses to run. The Mac app checks its own signature first and stays off.
 
-`scripts/package.sh` and the Release workflow don't handle a provisioning profile yet, so releases are
-made without iCloud for now.
+`scripts/package.sh` doesn't handle a provisioning profile yet, so releases are made without iCloud for now.
 
 ## Before other people use it
 
